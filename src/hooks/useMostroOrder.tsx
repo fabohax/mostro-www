@@ -6,20 +6,25 @@ import {
   finalizeEvent,
   generateSecretKey,
   getPublicKey,
+  nip13,
   nip19,
   nip44,
   verifyEvent,
 } from 'nostr-tools';
 import { getRelayUrl, parseRelayMessage } from '@/lib/relay';
+import { addOrderNotification } from '@/lib/orderNotifications';
 
 const MOSTRO_MESSAGE_KIND = 14;
 const RESPONSE_TIMEOUT_MS = 30_000;
 const MESSAGE_EXPIRATION_SECONDS = 24 * 60 * 60;
+const MOSTRO_POW_DIFFICULTY = 6;
+const DEFAULT_MOSTRO_PUBKEY = 'npub1stagewtcks78nvs4vkzm4skqzytk5gwj46kkm8mu2awqqklgswgqfvtamr';
 
 export interface OrderPayload {
   type: 'buy' | 'sell';
   amount: number;
   fiat_code: string;
+  fiat_amount: number;
   payment_method: string;
   premium: number;
 }
@@ -52,21 +57,28 @@ interface MostroMessage {
     id?: string;
     request_id?: number;
     action?: string;
-    payload?: { order?: MostroOrder } | null;
+    payload?: { order?: MostroOrder; cant_do?: string | null } | null;
   };
 }
 
+function formatCantDoReason(reason?: string | null): string {
+  if (!reason) return 'Mostro rejected the order';
+  return `Mostro rejected the order: ${reason.replaceAll('_', ' ')}`;
+}
+
 function getMostroPubkey(): string {
-  const configured = process.env.NEXT_PUBLIC_MOSTRO_PUBKEY?.trim();
-  if (!configured) throw new Error('Mostro public key is not configured');
+  const configured = process.env.NEXT_PUBLIC_MOSTRO_PUBKEY?.trim() || DEFAULT_MOSTRO_PUBKEY;
 
   if (/^[0-9a-f]{64}$/i.test(configured)) return configured.toLowerCase();
 
-  const decoded = nip19.decode(configured);
-  if (decoded.type !== 'npub' || typeof decoded.data !== 'string') {
-    throw new Error('Mostro public key must be an npub or 64-character hex key');
+  try {
+    const decoded = nip19.decode(configured);
+    if (decoded.type === 'npub' && typeof decoded.data === 'string') return decoded.data;
+  } catch {
+    // Report one configuration-focused error for malformed bech32 values.
   }
-  return decoded.data;
+
+  throw new Error('Mostro public key must be an npub or 64-character hex key');
 }
 
 function readMostroMessage(event: NostrEvent, conversationKey: Uint8Array): MostroMessage | null {
@@ -108,7 +120,7 @@ export function useMostroOrder() {
             status: 'pending',
             amount: order.amount,
             fiat_code: order.fiat_code,
-            fiat_amount: 0,
+            fiat_amount: order.fiat_amount,
             payment_method: order.payment_method,
             premium: order.premium,
             created_at: 0,
@@ -120,7 +132,9 @@ export function useMostroOrder() {
     // Full-privacy mode: the one-time trade key is the identity, so no stable
     // identity proof or inner trade signature is included.
     const plaintext = JSON.stringify([logicalMessage, null, null]);
-    const event = finalizeEvent({
+    setStatus('Preparing proof of work');
+    const unsignedEvent = nip13.minePow({
+      pubkey: tradePubkey,
       kind: MOSTRO_MESSAGE_KIND,
       created_at: now,
       tags: [
@@ -128,6 +142,12 @@ export function useMostroOrder() {
         ['expiration', String(now + MESSAGE_EXPIRATION_SECONDS)],
       ],
       content: nip44.v2.encrypt(plaintext, conversationKey),
+    }, MOSTRO_POW_DIFFICULTY);
+    const event = finalizeEvent({
+      kind: unsignedEvent.kind,
+      created_at: unsignedEvent.created_at,
+      tags: unsignedEvent.tags,
+      content: unsignedEvent.content,
     }, tradeSecretKey) as NostrEvent;
 
     setStatus('Connecting to relay');
@@ -188,11 +208,24 @@ export function useMostroOrder() {
 
         const response = readMostroMessage(responseEvent, conversationKey);
         const responseOrder = response?.order;
-        if (responseOrder?.request_id !== requestId) return;
+        if (!responseOrder || (responseOrder.request_id !== undefined && responseOrder.request_id !== requestId)) return;
+
+        if (responseOrder.action === 'cant-do') {
+          const message = formatCantDoReason(responseOrder.payload?.cant_do);
+          setRelayResponse(responseEvent);
+          setStatus('Order rejected by Mostro');
+          addOrderNotification({ message, type: 'rejected' });
+          finish(new Error(message));
+          return;
+        }
 
         if (responseOrder.action === 'pay-bond-invoice') {
           setRelayResponse(responseEvent);
           setStatus('This Mostro node requires a maker bond');
+          addOrderNotification({
+            message: 'Mostro requires a maker bond for this order',
+            type: 'action-required',
+          });
           finish(new Error('This Mostro node requires a maker bond, which is not supported yet'));
           return;
         }
@@ -202,6 +235,11 @@ export function useMostroOrder() {
         if (!orderId) return;
 
         sessionStorage.setItem(`mostro-trade-key:${orderId}`, bytesToHex(tradeSecretKey));
+        addOrderNotification({
+          message: 'Mostro confirmed your order',
+          orderId,
+          type: 'confirmed',
+        });
         setRelayResponse(responseEvent);
         setStatus('Order confirmed by Mostro');
         finish(undefined, orderId);

@@ -15,19 +15,30 @@ import paymentMethodsData from '@/data/payment_methods.json';
 import CurrentOrders from '@/components/currentOrders'
 import { getAuthSession } from '@/lib/authStorage';
 import { Spinner } from '@/components/ui/spinner';
+import { ArrowUpDown } from 'lucide-react';
 
 const EMPTY_PAYMENT_METHODS: string[] = [];
+const SATS_PER_BTC = 100_000_000;
+
+interface YadioConversion {
+  rate?: number;
+  timestamp?: number;
+}
 
 export default function Home() {
   const router = useRouter();
   const [eventId, setEventId] = useState<string | null>(null);
 
   const [selectedTab, setSelectedTab] = useState('buy');
-  const [priceType, setPriceType] = useState('market');
+  const [amountMode, setAmountMode] = useState<'sats' | 'fiat'>('sats');
   const [currency, setCurrency] = useState('ARS');
   const [paymentMethod, setPaymentMethod] = useState('');
   const [customPrice, setCustomPrice] = useState('');
   const [amount, setAmount] = useState('');
+  const [fiatAmount, setFiatAmount] = useState('');
+  const [fiatPerBtc, setFiatPerBtc] = useState<number | null>(null);
+  const [priceError, setPriceError] = useState<string | null>(null);
+  const [isPriceLoading, setIsPriceLoading] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const paymentGroup = paymentMethodsData.find((group) => group.currency === currency);
@@ -48,6 +59,52 @@ export default function Home() {
     }
   }, [availablePaymentMethods, paymentMethod]);
 
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function loadPrice() {
+      setIsPriceLoading(true);
+      setPriceError(null);
+      setFiatPerBtc(null);
+      try {
+        const response = await fetch(`https://api.yadio.io/convert/1/BTC/${encodeURIComponent(currency)}`, {
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error(`Yadio returned ${response.status}`);
+        const conversion = await response.json() as YadioConversion;
+        if (!Number.isFinite(conversion.rate) || conversion.rate! <= 0) {
+          throw new Error('Yadio returned an invalid rate');
+        }
+        setFiatPerBtc(conversion.rate!);
+      } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') return;
+        setFiatPerBtc(null);
+        setPriceError('Current Yadio price is unavailable');
+      } finally {
+        if (!controller.signal.aborted) setIsPriceLoading(false);
+      }
+    }
+
+    void loadPrice();
+    return () => controller.abort();
+  }, [currency]);
+
+  useEffect(() => {
+    if (!fiatPerBtc) return;
+
+    if (amountMode === 'sats') {
+      const sats = Number(amount);
+      setFiatAmount(Number.isSafeInteger(sats) && sats > 0
+        ? String(Math.round((sats / SATS_PER_BTC) * fiatPerBtc))
+        : '');
+    } else {
+      const fiat = Number(fiatAmount);
+      setAmount(Number.isSafeInteger(fiat) && fiat > 0
+        ? String(Math.round((fiat / fiatPerBtc) * SATS_PER_BTC))
+        : '');
+    }
+  }, [amount, amountMode, fiatAmount, fiatPerBtc]);
+
   const handleOrder = async () => {
     const session = getAuthSession();
     const npub = session?.npub;
@@ -57,19 +114,24 @@ export default function Home() {
       toast.error('You must be logged in to place an order');
       return;
     }
+    if (!fiatPerBtc) {
+      toast.error(priceError ?? 'Wait for the current Yadio price');
+      return;
+    }
 
     const parsedAmount = Number(amount);
-    const parsedPremium = priceType === 'custom' ? Number(customPrice) : 0;
+    const parsedFiatAmount = Number(fiatAmount);
+    const parsedPremium = amountMode === 'fiat' && customPrice.trim() !== '' ? Number(customPrice) : 0;
     if (!Number.isSafeInteger(parsedAmount) || parsedAmount <= 0) {
-      toast.error('Enter a valid positive amount');
+      toast.error('Enter a valid positive sat amount');
+      return;
+    }
+    if (!Number.isSafeInteger(parsedFiatAmount) || parsedFiatAmount <= 0) {
+      toast.error('Enter a valid positive fiat amount');
       return;
     }
     if (!paymentMethod) {
       toast.error('Select a payment method');
-      return;
-    }
-    if (priceType === 'custom' && customPrice.trim() === '') {
-      toast.error('Enter a premium or discount percentage');
       return;
     }
     if (!Number.isFinite(parsedPremium) || parsedPremium < -100 || parsedPremium > 100) {
@@ -79,8 +141,9 @@ export default function Home() {
 
     const order: OrderPayload = {
       type: selectedTab as 'buy' | 'sell',
-      amount: parsedAmount,
+      amount: amountMode === 'sats' ? parsedAmount : 0,
       fiat_code: currency,
+      fiat_amount: parsedFiatAmount,
       payment_method: paymentMethod,
       premium: parsedPremium
     };
@@ -110,6 +173,38 @@ export default function Home() {
     }
   };
 
+  const satsField = (
+    <div className="grid grid-cols-4 text-white text-center tracking-widest py-5 border border-neutral-700 rounded-lg bg-neutral-800">
+      <Input
+        type="number"
+        min="1"
+        step="1"
+        placeholder="100 000"
+        value={amount}
+        readOnly={amountMode !== 'sats'}
+        onChange={(e) => setAmount(e.target.value)}
+        className="col-span-3 bg-transparent border-none text-4xl outline-none ring-0 focus-visible:ring-0 read-only:text-neutral-400"
+      />
+      <div className="flex items-center justify-center text-xl">SAT</div>
+    </div>
+  );
+
+  const fiatField = (
+    <div className="grid grid-cols-4 text-white text-center tracking-widest py-5 border border-neutral-700 rounded-lg bg-neutral-800">
+      <Input
+        type="number"
+        min="1"
+        step="1"
+        placeholder="Fiat amount"
+        value={fiatAmount}
+        readOnly={amountMode !== 'fiat'}
+        onChange={(e) => setFiatAmount(e.target.value)}
+        className="col-span-3 bg-transparent border-none text-4xl outline-none ring-0 focus-visible:ring-0 read-only:text-neutral-400"
+      />
+      <div className="flex items-center justify-center text-xl">{currency}</div>
+    </div>
+  );
+
   return (
     <div className="h-full bg-[#151515] text-white p-0 font-mono space-y-6 py-20">
       <Header />
@@ -127,29 +222,32 @@ export default function Home() {
             </TabsList>
           </Tabs>
 
-          <div className="grid grid-cols-4 text-white text-center tracking-widest py-6 border border-neutral-700 rounded-lg bg-neutral-800">
-            <Input
-              type="number"
-              placeholder="100 000"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              className="col-span-3 bg-transparent border-none text-5xl md:text-5xl outline-none ring-0 focus:outline-none focus:ring-0 focus-visible:ring-0"
-              />
-            <div className="flex items-center justify-center text-xl">
-              SAT
-            </div>
+          {amountMode === 'sats' ? satsField : fiatField}
+
+          <div className="flex items-center gap-3">
+            <div className="h-px flex-1 bg-neutral-700" />
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              aria-label={`Enter ${amountMode === 'sats' ? 'fiat' : 'satoshis'} first`}
+              title={`Enter ${amountMode === 'sats' ? 'fiat' : 'satoshis'} first`}
+              onClick={() => setAmountMode((mode) => mode === 'sats' ? 'fiat' : 'sats')}
+              className="rounded-full border-neutral-600 bg-neutral-800 text-lime-400 hover:bg-neutral-700 hover:text-lime-300"
+            >
+              <ArrowUpDown className="size-4" />
+            </Button>
+            <div className="h-px flex-1 bg-neutral-700" />
           </div>
 
+          {amountMode === 'sats' ? fiatField : satsField}
+
           <div className="flex justify-between items-center text-white text-sm border border-neutral-700 rounded-md px-4 py-2 bg-neutral-800">
-            <Select value={priceType} onValueChange={setPriceType}>
-              <SelectTrigger className="bg-transparent text-white px-0 border-none outline-none ring-0 focus:outline-none focus:ring-0 focus-visible:ring-0">
-                <SelectValue placeholder="Price" />
-              </SelectTrigger>
-              <SelectContent className="bg-neutral-900 border-neutral-700 text-white">
-                <SelectItem value="market">MARKET PRICE</SelectItem>
-                <SelectItem value="custom">CUSTOM PRICE</SelectItem>
-              </SelectContent>
-            </Select>
+            <span className="text-neutral-400">
+              {isPriceLoading ? 'Loading Yadio price…' : fiatPerBtc
+                ? `1 BTC ≈ ${Math.round(fiatPerBtc).toLocaleString()} ${currency}`
+                : priceError}
+            </span>
 
             <Select value={currency} onValueChange={setCurrency}>
               <SelectTrigger className="bg-transparent text-white px-0 border-none outline-none ring-0 focus:outline-none focus:ring-0 focus-visible:ring-0">
@@ -163,10 +261,10 @@ export default function Home() {
             </Select>
           </div>
 
-          {priceType === 'custom' && (
+          {amountMode === 'fiat' && (
             <Input
               type="number"
-              placeholder="Premium or discount (%)"
+              placeholder="Premium or discount % (optional)"
               value={customPrice}
               onChange={(e) => setCustomPrice(e.target.value)}
               className="w-full bg-neutral-800 border border-neutral-700 text-white px-4 py-2 rounded-md"
@@ -186,7 +284,7 @@ export default function Home() {
 
           <Button
             onClick={handleOrder}
-            disabled={isSubmitting}
+            disabled={isSubmitting || isPriceLoading || !fiatPerBtc}
             className="w-full bg-lime-500 hover:bg-lime-600 text-black font-bold tracking-wide py-6 cursor-pointer"
           >
             {isSubmitting ? (

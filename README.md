@@ -48,6 +48,8 @@ NEXT_PUBLIC_MOSTRO_PUBKEY=npub1stagewtcks78nvs4vkzm4skqzytk5gwj46kkm8mu2awqqklgs
 
 Save these values in `.env.local`; Next.js loads that file automatically. The configured
 Mostro node must advertise protocol version 2 (kind-14 NIP-44 direct messages).
+Both variables have public-network defaults, so `.env.local` is only required when using
+a different relay or Mostro node.
 
 Optional: You can run your own relay using Docker. See [this section](https://github.com/MostroP2P/mostro#option-1-run-mostro-with-a-private-dockerized-relay) in the Mostro repository.
 
