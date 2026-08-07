@@ -4,6 +4,9 @@ import { useState } from 'react';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { sha256 } from '@noble/hashes/sha256';
 import { signAsync } from '@noble/secp256k1';
+import { getAuthSession } from '@/lib/authStorage';
+import { getRelayUrl, parseRelayMessage } from '@/lib/relay';
+import { finalizeEvent, verifyEvent } from 'nostr-tools';
 
 interface OrderPayload {
   type: string;
@@ -28,9 +31,10 @@ export function useMostroOrder() {
   const [latestOrder, setLatestOrder] = useState<NostrEvent | null>(null);
   const [relayResponse, setRelayResponse] = useState<NostrEvent | null>(null);
 
-  const sendOrder = async (order: OrderPayload): Promise<NostrEvent | null> => {
-    const privkey = localStorage.getItem('nostr-privkey');
-    const pubkey = localStorage.getItem('nostr-pubkey');
+  const sendOrder = async (order: OrderPayload): Promise<string | null> => {
+    const session = getAuthSession();
+    const privkey = session?.privateKey;
+    const pubkey = session?.publicKey;
 
     if (!privkey || !pubkey) {
       setStatus('Missing keys');
@@ -73,25 +77,14 @@ export function useMostroOrder() {
     rumor.push(`1 ${fullSig}`)
     const content = JSON.stringify(rumor)
 
-    const serialized = [0, pubkey, now, 38383, tags, content]
-    const eventHash = sha256(new TextEncoder().encode(JSON.stringify(serialized)))
-    const id = bytesToHex(eventHash)
-    const eventSigRaw = await signAsync(eventHash, hexToBytes(privkey))
-    const r2 = eventSigRaw.r.toString(16).padStart(64, '0')
-    const s2 = eventSigRaw.s.toString(16).padStart(64, '0')
-    const sig = bytesToHex(new Uint8Array([...hexToBytes(r2), ...hexToBytes(s2)]))
-
-    const event: NostrEvent = {
+    const event = finalizeEvent({
       kind: 38383,
       created_at: now,
       tags,
       content,
-      pubkey,
-      id,
-      sig,
-    };
+    }, hexToBytes(privkey)) as NostrEvent;
 
-    const RELAY = process.env.NEXT_PUBLIC_RELAY_URL;
+    const RELAY = getRelayUrl();
     if (!RELAY) {
       setStatus('Relay URL is not defined');
       return null;
@@ -117,9 +110,10 @@ export function useMostroOrder() {
     };
 
     socket.onmessage = (message) => {
-      const data = JSON.parse(message.data);
-      if (data[0] === 'EVENT' && data[2]?.kind === 23196) {
-        setRelayResponse(data[2]);
+      const data = parseRelayMessage(message.data);
+      const response = data?.[2] as NostrEvent | undefined;
+      if (data?.[0] === 'EVENT' && response?.kind === 23196 && verifyEvent(response)) {
+        setRelayResponse(response);
         setStatus('Order confirmed by Mostro');
         socket.close();
       }
@@ -129,7 +123,7 @@ export function useMostroOrder() {
       setStatus('Relay connection error');
     };
 
-    return event;
+    return event.id;
   };
 
   return { sendOrder, status, latestOrder, relayResponse };

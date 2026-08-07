@@ -4,6 +4,9 @@ import { useParams } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Header from '@/components/header'
+import { clearAuthSession, getAuthSession } from '@/lib/authStorage'
+import { getRelayUrl, parseRelayMessage } from '@/lib/relay'
+import { verifyEvent } from 'nostr-tools'
 
 export default function UserProfile() {
   const router = useRouter()
@@ -20,7 +23,7 @@ export default function UserProfile() {
   const [relayStatus, setRelayStatus] = useState<'connecting' | 'connected' | 'error'>('connecting')
 
   useEffect(() => {
-    const RELAY = process.env.NEXT_PUBLIC_RELAY_URL 
+    const RELAY = getRelayUrl()
     if (!RELAY) {
       console.error('Relay URL is not defined')
       setRelayStatus('error')
@@ -41,8 +44,8 @@ export default function UserProfile() {
       socket.send(JSON.stringify(['REQ', ...testSub]))
     }
     socket.onmessage = (msg) => {
-      const data = JSON.parse(msg.data)
-      if (data[0] === 'EVENT') {
+      const data = parseRelayMessage(msg.data)
+      if (data?.[0] === 'EVENT' && typeof data[2] === 'object' && data[2] !== null && verifyEvent(data[2] as Parameters<typeof verifyEvent>[0])) {
         const event = data[2]
         console.log('Received event:', event)
       }
@@ -56,21 +59,15 @@ export default function UserProfile() {
   const [isReady, setIsReady] = useState(false)
   const [isCurrentUser, setIsCurrentUser] = useState(false)
   const [localData, setLocalData] = useState<{
-    mnemonic?: string
-    privkey?: string
     pubkey?: string
     npub?: string
   }>({})
 
   useEffect(() => {
     if (!id) return 
-    console.log('param id:', id)
-    console.log('stored npub:', localStorage.getItem('nostr-npub'))
-
-    const npub = localStorage.getItem('nostr-npub')
-    const pubkey = localStorage.getItem('nostr-pubkey')
-    const privkey = localStorage.getItem('nostr-privkey')
-    const mnemonic = localStorage.getItem('nostr-mnemonic')
+    const session = getAuthSession()
+    const npub = session?.npub
+    const pubkey = session?.publicKey
 
     const isSelf = npub === id
     setIsCurrentUser(isSelf)
@@ -79,8 +76,6 @@ export default function UserProfile() {
       setLocalData({
         pubkey: pubkey ?? undefined,
         npub: npub ?? undefined,
-        privkey: privkey ?? undefined,
-        mnemonic: mnemonic ?? undefined,
       })
     } else {
       setLocalData({ npub: id })
@@ -92,7 +87,9 @@ export default function UserProfile() {
   useEffect(() => {
     if (!isCurrentUser || !localData.pubkey) return
   
-    const socket = new WebSocket('wss://relay.mostro.network')
+    const relay = getRelayUrl()
+    if (!relay) return
+    const socket = new WebSocket(relay)
   
     socket.onopen = () => {
       const filter = {
@@ -104,9 +101,9 @@ export default function UserProfile() {
   
     socket.onmessage = (msg) => {
       try {
-        const data = JSON.parse(msg.data)
-        if (data[0] === 'EVENT') {
-          const event = data[2]
+        const data = parseRelayMessage(msg.data)
+        if (data?.[0] === 'EVENT' && typeof data[2] === 'object' && data[2] !== null && verifyEvent(data[2] as Parameters<typeof verifyEvent>[0])) {
+          const event = data[2] as Parameters<typeof verifyEvent>[0]
           const content = JSON.parse(event.content)
           setUserOrders(prev => [...prev, content])
         }
@@ -122,11 +119,7 @@ export default function UserProfile() {
   
 
   const handleLogout = () => {
-    // Eliminar todas las claves relacionadas
-    localStorage.removeItem('nostr-npub')
-    localStorage.removeItem('nostr-pubkey')
-    localStorage.removeItem('nostr-privkey')
-    localStorage.removeItem('nostr-mnemonic')
+    clearAuthSession()
 
     router.push('/') // redirigir al home
   }
@@ -157,15 +150,6 @@ export default function UserProfile() {
               <p className="break-words text-lime-400 text-sm">{localData.pubkey}</p>
             </div>
 
-            <div className="bg-neutral-900 border border-neutral-700 p-4 rounded space-y-2 mb-2">
-              <p className="text-gray-400 text-sm">Private Key:</p>
-              <p className="break-words text-red-400 text-sm">{localData.privkey}</p>
-            </div>
-
-            <div className="bg-neutral-900 border border-neutral-700 p-4 rounded space-y-2 mb-2">
-              <p className="text-gray-400 text-sm">Mnemonic Phrase:</p>
-              <p className="break-words text-white text-sm">{localData.mnemonic}</p>
-            </div>
             <div className="bg-neutral-900 border border-neutral-700 p-4 rounded text-sm mt-8">
               <p className="text-lime-400">Relay Status: {relayStatus}</p>
             </div>

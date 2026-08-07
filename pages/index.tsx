@@ -13,6 +13,7 @@ import { toast } from 'sonner';
 import currenciesData from '@/data/currencies.json';
 import paymentMethodsData from '@/data/payment_methods.json';
 import CurrentOrders from '@/components/currentOrders'
+import { getAuthSession } from '@/lib/authStorage';
 
 export default function Home() {
   const router = useRouter();
@@ -28,27 +29,43 @@ export default function Home() {
   const { sendOrder, status, latestOrder, relayResponse } = useMostroOrder()
 
   useEffect(() => {
-    const npub = localStorage.getItem('nostr-npub');
+    const npub = getAuthSession()?.npub;
     if (!npub) {
       router.push('/auth');
     }
   }, [router]);
 
   const handleOrder = async () => {
-    const npub = localStorage.getItem('nostr-npub');
-    const privkey = localStorage.getItem('nostr-privkey');
+    const session = getAuthSession();
+    const npub = session?.npub;
+    const privkey = session?.privateKey;
 
     if (!npub || !privkey) {
       toast.error('You must be logged in to place an order');
       return;
     }
 
+    const parsedAmount = Number(amount);
+    const parsedPremium = priceType === 'custom' ? Number(customPrice) : 0;
+    if (!Number.isSafeInteger(parsedAmount) || parsedAmount <= 0) {
+      toast.error('Enter a valid positive amount');
+      return;
+    }
+    if (!paymentMethod) {
+      toast.error('Select a payment method');
+      return;
+    }
+    if (!Number.isFinite(parsedPremium)) {
+      toast.error('Enter a valid custom price');
+      return;
+    }
+
     const order = {
       type: selectedTab,
-      amount: parseInt(amount || '0'),
+      amount: parsedAmount,
       fiat_code: currency,
       payment_method: paymentMethod,
-      premium: priceType === 'custom' ? parseFloat(customPrice || '0') : 0
+      premium: parsedPremium
     };
 
     console.log('Sending order:', order);
@@ -67,7 +84,7 @@ export default function Home() {
         className: 'bg-black border border-lime-400 text-white'
       });
 
-      localStorage.setItem('currentOrder', JSON.stringify(order));
+      sessionStorage.setItem('currentOrder', JSON.stringify(order));
 
       setTimeout(() => {
         router.push(`/order/${newEventId}`);

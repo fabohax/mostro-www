@@ -7,6 +7,7 @@ import * as bip39 from 'bip39'
 import { bytesToHex } from '@noble/hashes/utils'
 import { getPublicKey } from '@noble/secp256k1'
 import { nip19 } from 'nostr-tools'
+import { clearAuthSession, saveAuthSession } from '@/lib/authStorage'
 
 export default function Login() {
   const [mnemonic, setMnemonic] = useState('')
@@ -23,15 +24,13 @@ export default function Login() {
       const seed = await bip39.mnemonicToSeed(mnemonic.trim())
       const privateKeyBytes = seed.slice(0, 32)
       const privkey = bytesToHex(privateKeyBytes)
-      const pubkeyBytes = getPublicKey(privkey, true)
+      const pubkeyBytes = getPublicKey(privkey, true).slice(1)
       const pubkey = bytesToHex(pubkeyBytes)
       const npub = nip19.npubEncode(pubkey)
 
-      // Save to localStorage
-      localStorage.setItem('nostr-mnemonic', mnemonic.trim())
-      localStorage.setItem('nostr-privkey', privkey)
-      localStorage.setItem('nostr-pubkey', pubkey)
-      localStorage.setItem('nostr-npub', npub)
+      clearAuthSession()
+      saveAuthSession({ privateKey: privkey, publicKey: pubkey, npub })
+      setMnemonic('')
 
       router.push(`/u/${npub}`)
     } catch (err) {
@@ -63,7 +62,7 @@ export default function Login() {
         </Button>
 
         <p className="text-gray-500 text-sm mt-4">
-          All data is stored locally in your browser. Nothing leaves your device.
+          Your key is kept only for this browser session. Your mnemonic is never stored.
         </p>
       </div>
     </div>

@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Header from '@/components/header';
 import { Card, CardContent } from '@/components/ui/card';
+import { getRelayUrl, parseRelayMessage } from '@/lib/relay';
+import { verifyEvent } from 'nostr-tools';
 
 interface MostroOrderEvent {
   id: string;
@@ -22,11 +24,10 @@ export default function OrderDetailsPage() {
   const [relayConnected, setRelayConnected] = useState(false);
 
   useEffect(() => {
-    if (!id) return;
+    if (!id || id.length > 128) return;
 
     console.log('Listening for order ID:', id);
-    const RELAY = process.env.NEXT_PUBLIC_RELAY_URL;
-    console.log('Relay URL:', RELAY);
+    const RELAY = getRelayUrl();
 
     if (!RELAY) {
       console.error('Relay URL is not defined');
@@ -53,12 +54,13 @@ export default function OrderDetailsPage() {
     };
 
     socket.onmessage = (msg) => {
-      const data = JSON.parse(msg.data);
-      console.log('Received data from relay:', data);
+      const data = parseRelayMessage(msg.data);
+      if (!data) return;
+      const relayOrder = data[2] as MostroOrderEvent | undefined;
 
-      if (data[0] === 'EVENT' && data[2]?.kind === 38383) {
+      if (data[0] === 'EVENT' && relayOrder?.kind === 38383 && verifyEvent(relayOrder)) {
         console.log('Matching event received:', data[2]);
-        setOrder(data[2]);
+        setOrder(relayOrder);
         socket.close();
       } else if (data[0] === 'EOSE') {
         console.log('End of subscription event received');

@@ -7,6 +7,7 @@ import * as bip39 from 'bip39'
 import { bytesToHex } from '@noble/hashes/utils'
 import { getPublicKey } from '@noble/secp256k1'
 import { nip19 } from 'nostr-tools'
+import { clearAuthSession, saveAuthSession } from '@/lib/authStorage'
 
 export default function Register() {
   const [mnemonic, setMnemonic] = useState('')
@@ -22,7 +23,7 @@ export default function Register() {
     const seed = await bip39.mnemonicToSeed(mnemonicPhrase)
     const privateKeyBytes = seed.slice(0, 32)
     const privateKeyHex = bytesToHex(privateKeyBytes)
-    const pubkeyBytes = getPublicKey(privateKeyHex, true)
+    const pubkeyBytes = getPublicKey(privateKeyHex, true).slice(1)
     const pubkeyHex = bytesToHex(pubkeyBytes)
     const npubFormat = nip19.npubEncode(pubkeyHex)
 
@@ -30,10 +31,8 @@ export default function Register() {
     setPrivkey(privateKeyHex)
     setNpub(npubFormat)
 
-    localStorage.setItem('nostr-mnemonic', mnemonicPhrase)
-    localStorage.setItem('nostr-privkey', privateKeyHex)
-    localStorage.setItem('nostr-pubkey', pubkeyHex)
-    localStorage.setItem('nostr-npub', npubFormat)
+    clearAuthSession()
+    saveAuthSession({ privateKey: privateKeyHex, publicKey: pubkeyHex, npub: npubFormat })
   }
 
   const handleCopy = async () => {

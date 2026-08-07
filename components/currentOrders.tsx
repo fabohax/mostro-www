@@ -3,6 +3,8 @@
 import { useEffect, useState } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import Image from 'next/image';
+import { getRelayUrl, parseRelayMessage } from '@/lib/relay';
+import { verifyEvent } from 'nostr-tools';
 
 interface MostroOrderEvent {
   id: string;
@@ -19,7 +21,7 @@ export default function CurrentOrders() {
   const [relayStatus, setRelayStatus] = useState<'connecting' | 'connected' | 'error'>('connecting');
 
   useEffect(() => {
-    const RELAY = process.env.NEXT_PUBLIC_RELAY_URL;
+    const RELAY = getRelayUrl();
 
     if (!RELAY) {
       console.error('Relay URL is not defined');
@@ -48,9 +50,10 @@ export default function CurrentOrders() {
 
     socket.onmessage = (event) => {
       try {
-        const data = JSON.parse(event.data);
-        if (data[0] === 'EVENT' && data[2]?.kind === 38383) {
-          setOrders((prev) => [...prev, data[2]]);
+        const data = parseRelayMessage(event.data);
+        const relayOrder = data?.[2] as MostroOrderEvent | undefined;
+        if (data?.[0] === 'EVENT' && relayOrder?.kind === 38383 && verifyEvent(relayOrder)) {
+          setOrders((prev) => prev.some(({ id }) => id === relayOrder.id) ? prev : [...prev, relayOrder].slice(-20));
         } else {
           console.log('[Relay] Skipped:', data);
         }

@@ -4,13 +4,14 @@ import { useEffect, useState } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
+import { getAuthSession } from '@/lib/authStorage'
 
 export default function Header() {
   const [npub, setNpub] = useState<string | null>(null)
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      const storedNpub = localStorage.getItem('nostr-npub')
+      const storedNpub = getAuthSession()?.npub
       if (storedNpub) setNpub(storedNpub)
     }
   }, [])
