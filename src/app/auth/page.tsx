@@ -1,7 +1,7 @@
 'use client'
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
-import Register from '@/app/auth/register/page';
+import RegisterForm from './_components/register-form';
 
 export default function Auth() {
 
@@ -13,7 +13,7 @@ export default function Auth() {
             Login 
             </Button>
         </Link>
-        <Register/>
+        <RegisterForm />
       </div>
       <div className='fixed bottom-0 text-center py-4 w-full text-sm'>
         <p className="text-gray-400">

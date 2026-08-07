@@ -7,7 +7,7 @@ This client provides a browser interface for peer-to-peer Bitcoin trading over t
 
 - Built with [Next.js](https://nextjs.org/)
 - Enables decentralized trading via the Lightning Network
-- Uses Nostr for communication and identity (NIP-07 and mnemonic-based)
+- Uses Nostr for communication and identity (NIP-44 encrypted messages and mnemonic-based login)
 - Communicates with a running Mostro daemon
 
 ## Requirements
@@ -46,11 +46,8 @@ NEXT_PUBLIC_RELAY_URL=wss://relay.mostro.network,wss://relay.nostr.net
 NEXT_PUBLIC_MOSTRO_PUBKEY=npub1stagewtcks78nvs4vkzm4skqzytk5gwj46kkm8mu2awqqklgswgqfvtamr
 ```
 
-Load environment variables:
-
-```bash
-source .env
-```
+Save these values in `.env.local`; Next.js loads that file automatically. The configured
+Mostro node must advertise protocol version 2 (kind-14 NIP-44 direct messages).
 
 Optional: You can run your own relay using Docker. See [this section](https://github.com/MostroP2P/mostro#option-1-run-mostro-with-a-private-dockerized-relay) in the Mostro repository.
 
@@ -66,9 +63,10 @@ The app will be available at `http://localhost:3000`
 
 #### Order Flow
 
-- [ ] **Integrate Gift Wrap support `kind: 38383`**
-  - Proper serialization and payload signing  
-  - Use `["d", uuid]` tag as unique identifier  
+- [x] **Create orders using Mostro protocol v2**
+  - Encrypt requests with NIP-44 and publish signed kind-14 events
+  - Generate a fresh trade key for every order
+  - Correlate and decrypt Mostro confirmations before navigating
 
 - [ ] **`/order/[id]` page**
   - Listen for events using `#d` filter  

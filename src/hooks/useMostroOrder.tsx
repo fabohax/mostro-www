@@ -1,0 +1,240 @@
+'use client';
+
+import { useState } from 'react';
+import { bytesToHex } from '@noble/hashes/utils';
+import {
+  finalizeEvent,
+  generateSecretKey,
+  getPublicKey,
+  nip19,
+  nip44,
+  verifyEvent,
+} from 'nostr-tools';
+import { getRelayUrl, parseRelayMessage } from '@/lib/relay';
+
+const MOSTRO_MESSAGE_KIND = 14;
+const RESPONSE_TIMEOUT_MS = 30_000;
+const MESSAGE_EXPIRATION_SECONDS = 24 * 60 * 60;
+
+export interface OrderPayload {
+  type: 'buy' | 'sell';
+  amount: number;
+  fiat_code: string;
+  payment_method: string;
+  premium: number;
+}
+
+export interface NostrEvent {
+  kind: number;
+  created_at: number;
+  tags: string[][];
+  content: string;
+  pubkey: string;
+  id: string;
+  sig: string;
+}
+
+interface MostroOrder {
+  id?: string;
+  kind?: string;
+  status?: string;
+  amount?: number;
+  fiat_code?: string;
+  fiat_amount?: number;
+  payment_method?: string;
+  premium?: number;
+  created_at?: number;
+}
+
+interface MostroMessage {
+  order?: {
+    version?: number;
+    id?: string;
+    request_id?: number;
+    action?: string;
+    payload?: { order?: MostroOrder } | null;
+  };
+}
+
+function getMostroPubkey(): string {
+  const configured = process.env.NEXT_PUBLIC_MOSTRO_PUBKEY?.trim();
+  if (!configured) throw new Error('Mostro public key is not configured');
+
+  if (/^[0-9a-f]{64}$/i.test(configured)) return configured.toLowerCase();
+
+  const decoded = nip19.decode(configured);
+  if (decoded.type !== 'npub' || typeof decoded.data !== 'string') {
+    throw new Error('Mostro public key must be an npub or 64-character hex key');
+  }
+  return decoded.data;
+}
+
+function readMostroMessage(event: NostrEvent, conversationKey: Uint8Array): MostroMessage | null {
+  if (event.kind !== MOSTRO_MESSAGE_KIND || !verifyEvent(event)) return null;
+
+  try {
+    const plaintext = nip44.v2.decrypt(event.content, conversationKey);
+    const content: unknown = JSON.parse(plaintext);
+    if (!Array.isArray(content) || typeof content[0] !== 'object' || content[0] === null) return null;
+    return content[0] as MostroMessage;
+  } catch {
+    return null;
+  }
+}
+
+export function useMostroOrder() {
+  const [status, setStatus] = useState<string | null>(null);
+  const [latestOrder, setLatestOrder] = useState<NostrEvent | null>(null);
+  const [relayResponse, setRelayResponse] = useState<NostrEvent | null>(null);
+
+  const sendOrder = async (order: OrderPayload): Promise<string> => {
+    const relay = getRelayUrl();
+    if (!relay) throw new Error('Relay URL is not defined');
+
+    const mostroPubkey = getMostroPubkey();
+    const tradeSecretKey = generateSecretKey();
+    const tradePubkey = getPublicKey(tradeSecretKey);
+    const conversationKey = nip44.v2.utils.getConversationKey(tradeSecretKey, mostroPubkey);
+    const requestId = crypto.getRandomValues(new Uint32Array(1))[0];
+    const now = Math.floor(Date.now() / 1000);
+    const logicalMessage: MostroMessage = {
+      order: {
+        version: 2,
+        request_id: requestId,
+        action: 'new-order',
+        payload: {
+          order: {
+            kind: order.type,
+            status: 'pending',
+            amount: order.amount,
+            fiat_code: order.fiat_code,
+            fiat_amount: 0,
+            payment_method: order.payment_method,
+            premium: order.premium,
+            created_at: 0,
+          },
+        },
+      },
+    };
+
+    // Full-privacy mode: the one-time trade key is the identity, so no stable
+    // identity proof or inner trade signature is included.
+    const plaintext = JSON.stringify([logicalMessage, null, null]);
+    const event = finalizeEvent({
+      kind: MOSTRO_MESSAGE_KIND,
+      created_at: now,
+      tags: [
+        ['p', mostroPubkey],
+        ['expiration', String(now + MESSAGE_EXPIRATION_SECONDS)],
+      ],
+      content: nip44.v2.encrypt(plaintext, conversationKey),
+    }, tradeSecretKey) as NostrEvent;
+
+    setStatus('Connecting to relay');
+    setRelayResponse(null);
+
+    return new Promise<string>((resolve, reject) => {
+      const socket = new WebSocket(relay);
+      const subscriptionId = `mostro-order-${requestId}`;
+      let settled = false;
+
+      const finish = (error?: Error, orderId?: string) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timeout);
+        if (socket.readyState === WebSocket.OPEN) {
+          socket.send(JSON.stringify(['CLOSE', subscriptionId]));
+        }
+        socket.close();
+        if (error) reject(error);
+        else resolve(orderId!);
+      };
+
+      const timeout = window.setTimeout(() => {
+        setStatus('Mostro confirmation timed out');
+        finish(new Error('Mostro did not confirm the order within 30 seconds'));
+      }, RESPONSE_TIMEOUT_MS);
+
+      socket.onopen = () => {
+        // Subscribe first so a fast response cannot arrive before we are listening.
+        socket.send(JSON.stringify(['REQ', subscriptionId, {
+          kinds: [MOSTRO_MESSAGE_KIND],
+          authors: [mostroPubkey],
+          '#p': [tradePubkey],
+          since: now - 10,
+        }]));
+        socket.send(JSON.stringify(['EVENT', event]));
+        setLatestOrder(event);
+        setStatus('Waiting for relay acknowledgment');
+      };
+
+      socket.onmessage = (message) => {
+        const data = parseRelayMessage(message.data);
+        if (!data) return;
+
+        if (data[0] === 'OK' && data[1] === event.id) {
+          if (data[2] !== true) {
+            const reason = typeof data[3] === 'string' ? data[3] : 'relay rejected the event';
+            setStatus('Order rejected by relay');
+            finish(new Error(reason));
+            return;
+          }
+          setStatus('Order published; waiting for Mostro');
+          return;
+        }
+
+        const responseEvent = data[2] as NostrEvent | undefined;
+        if (data[0] !== 'EVENT' || data[1] !== subscriptionId || !responseEvent) return;
+
+        const response = readMostroMessage(responseEvent, conversationKey);
+        const responseOrder = response?.order;
+        if (responseOrder?.request_id !== requestId) return;
+
+        if (responseOrder.action === 'pay-bond-invoice') {
+          setRelayResponse(responseEvent);
+          setStatus('This Mostro node requires a maker bond');
+          finish(new Error('This Mostro node requires a maker bond, which is not supported yet'));
+          return;
+        }
+        if (responseOrder.action !== 'new-order') return;
+
+        const orderId = responseOrder.id ?? responseOrder.payload?.order?.id;
+        if (!orderId) return;
+
+        sessionStorage.setItem(`mostro-trade-key:${orderId}`, bytesToHex(tradeSecretKey));
+        setRelayResponse(responseEvent);
+        setStatus('Order confirmed by Mostro');
+        finish(undefined, orderId);
+      };
+
+      socket.onerror = () => {
+        setStatus('Relay connection error');
+        finish(new Error('Could not connect to the relay'));
+      };
+    });
+  };
+
+  return { sendOrder, status, latestOrder, relayResponse };
+}
+
+export function MostroOrderStatus({ status }: { status: string | null }) {
+  return <div className="text-sm text-center text-white font-mono mt-2" aria-live="polite">
+    {status && <p>Status: {status}</p>}
+  </div>;
+}
+
+export function MostroOrderPreview({ order }: { order: NostrEvent | null }) {
+  if (!order) return null;
+  return <div className="mt-6 p-4 bg-neutral-950 border border-neutral-700 rounded text-sm text-white font-mono">
+    <p className="text-lime-400 font-bold mb-2">Encrypted request event</p>
+    <pre className="whitespace-pre-wrap break-words">{JSON.stringify(order, null, 2)}</pre>
+  </div>;
+}
+
+export function MostroRelayResponse({ response }: { response: NostrEvent | null }) {
+  if (!response) return null;
+  return <div className="mt-4 p-4 bg-neutral-900 border border-neutral-700 rounded text-sm text-white font-mono">
+    <p className="text-blue-400 font-bold mb-2">Encrypted Mostro confirmation</p>
+    <pre className="whitespace-pre-wrap break-words">{JSON.stringify(response, null, 2)}</pre>
+  </div>;
+}

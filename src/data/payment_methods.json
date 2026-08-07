@@ -1,0 +1,97 @@
+[
+  {
+    "currency": "ARS",
+    "country": "Argentina",
+    "methods": ["Mercado Pago", "Lemon Cash", "Galicia", "Bank Transfer", "Binance Pay"]
+  },
+  {
+    "currency": "BOB",
+    "country": "Bolivia",
+    "methods": ["Bank Transfer", "Binance Pay", "Western Union", "MoneyGram"]
+  },
+  {
+    "currency": "BRL",
+    "country": "Brazil",
+    "methods": ["PIX", "Banco do Brasil", "Nubank", "Bank Transfer", "Binance Pay"]
+  },
+  {
+    "currency": "CLP",
+    "country": "Chile",
+    "methods": ["Banco de Chile", "Santander Chile", "Mercado Pago", "Bank Transfer"]
+  },
+  {
+    "currency": "COP",
+    "country": "Colombia",
+    "methods": ["Nequi", "Daviplata", "Bancolombia", "Bank Transfer", "Binance Pay"]
+  },
+  {
+    "currency": "CRC",
+    "country": "Costa Rica",
+    "methods": ["Bank Transfer", "Western Union", "MoneyGram", "Payoneer"]
+  },
+  {
+    "currency": "DOP",
+    "country": "Dominican Republic",
+    "methods": ["Bank Transfer", "Western Union", "MoneyGram", "Payoneer"]
+  },
+  {
+    "currency": "USD",
+    "country": "United States",
+    "methods": ["Zelle", "Venmo", "Cash App", "Bank Transfer", "Payoneer", "Wise"]
+  },
+  {
+    "currency": "EUR",
+    "country": "Eurozone",
+    "methods": ["Revolut", "Wise", "Bank Transfer", "Payoneer"]
+  },
+  {
+    "currency": "GTQ",
+    "country": "Guatemala",
+    "methods": ["Bank Transfer", "Western Union", "MoneyGram", "Payoneer"]
+  },
+  {
+    "currency": "HNL",
+    "country": "Honduras",
+    "methods": ["Bank Transfer", "Western Union", "MoneyGram", "Payoneer"]
+  },
+  {
+    "currency": "MXN",
+    "country": "Mexico",
+    "methods": ["Mercado Pago", "Bank Transfer", "Binance Pay", "Western Union"]
+  },
+  {
+    "currency": "NIO",
+    "country": "Nicaragua",
+    "methods": ["Bank Transfer", "Western Union", "MoneyGram", "Payoneer"]
+  },
+  {
+    "currency": "PAB",
+    "country": "Panama",
+    "methods": ["Bank Transfer", "Western Union", "MoneyGram", "Zinli"]
+  },
+  {
+    "currency": "PEN",
+    "country": "Peru",
+    "methods": ["Yape", "Plin", "BCP", "Interbank", "Bank Transfer", "Binance Pay"]
+  },
+  {
+    "currency": "PYG",
+    "country": "Paraguay",
+    "methods": ["Bank Transfer", "Western Union", "MoneyGram", "Binance Pay"]
+  },
+  {
+    "currency": "UYU",
+    "country": "Uruguay",
+    "methods": ["Itau Uruguay", "Mercado Pago", "Bank Transfer", "Binance Pay"]
+  },
+  {
+    "currency": "VEF",
+    "country": "Venezuela",
+    "methods": ["Pago Móvil", "Reserve", "Zinli", "Bank Transfer", "Binance Pay"]
+  },
+  {
+    "currency": "VES",
+    "country": "Venezuela",
+    "methods": ["Pago Móvil", "Reserve", "Zinli", "Bank Transfer", "Binance Pay"]
+  }
+]

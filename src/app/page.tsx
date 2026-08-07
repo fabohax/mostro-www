@@ -8,13 +8,15 @@ import { Input } from '@/components/ui/input';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import Header from '@/components/header';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { useMostroOrder, MostroOrderStatus, MostroOrderPreview, MostroRelayResponse} from '@/hooks/useMostroOrder'
+import { useMostroOrder, MostroOrderStatus, MostroOrderPreview, MostroRelayResponse, OrderPayload } from '@/hooks/useMostroOrder'
 import { toast } from 'sonner';
 import currenciesData from '@/data/currencies.json';
 import paymentMethodsData from '@/data/payment_methods.json';
 import CurrentOrders from '@/components/currentOrders'
 import { getAuthSession } from '@/lib/authStorage';
 import { Spinner } from '@/components/ui/spinner';
+
+const EMPTY_PAYMENT_METHODS: string[] = [];
 
 export default function Home() {
   const router = useRouter();
@@ -28,6 +30,9 @@ export default function Home() {
   const [amount, setAmount] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  const paymentGroup = paymentMethodsData.find((group) => group.currency === currency);
+  const availablePaymentMethods = paymentGroup?.methods ?? EMPTY_PAYMENT_METHODS;
+
   const { sendOrder, status, latestOrder, relayResponse } = useMostroOrder()
 
   useEffect(() => {
@@ -36,6 +41,12 @@ export default function Home() {
       router.push('/auth');
     }
   }, [router]);
+
+  useEffect(() => {
+    if (paymentMethod && !availablePaymentMethods.includes(paymentMethod)) {
+      setPaymentMethod('');
+    }
+  }, [availablePaymentMethods, paymentMethod]);
 
   const handleOrder = async () => {
     const session = getAuthSession();
@@ -57,13 +68,17 @@ export default function Home() {
       toast.error('Select a payment method');
       return;
     }
-    if (!Number.isFinite(parsedPremium)) {
-      toast.error('Enter a valid custom price');
+    if (priceType === 'custom' && customPrice.trim() === '') {
+      toast.error('Enter a premium or discount percentage');
+      return;
+    }
+    if (!Number.isFinite(parsedPremium) || parsedPremium < -100 || parsedPremium > 100) {
+      toast.error('Premium must be between -100% and 100%');
       return;
     }
 
-    const order = {
-      type: selectedTab,
+    const order: OrderPayload = {
+      type: selectedTab as 'buy' | 'sell',
       amount: parsedAmount,
       fiat_code: currency,
       payment_method: paymentMethod,
@@ -76,27 +91,21 @@ export default function Home() {
       setIsSubmitting(true);
       const newEventId = await sendOrder(order);
 
-      if (typeof newEventId !== 'string' || !newEventId) {
-        toast.error('Failed to get event ID');
-        setIsSubmitting(false);
-        return;
-      }
-
       setEventId(newEventId);
-      toast.success('Order sent to relay', {
-        description: 'Your order was successfully published',
+      toast.success('Order created', {
+        description: 'Mostro confirmed your order',
         className: 'bg-black border border-lime-400 text-white'
       });
 
       sessionStorage.setItem('currentOrder', JSON.stringify(order));
 
-      setTimeout(() => {
-        router.push(`/order/${newEventId}`);
-      }, 1000);
+      router.push(`/order/${encodeURIComponent(newEventId)}`);
 
     } catch (error) {
       console.error('Order error:', error);
-      toast.error('Failed to send order');
+      toast.error('Failed to create order', {
+        description: error instanceof Error ? error.message : 'Please try again',
+      });
       setIsSubmitting(false);
     }
   };
@@ -124,7 +133,7 @@ export default function Home() {
               placeholder="100 000"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
-              className="text-4xl col-span-3 bg-transparent border-none outline-none ring-0 focus:outline-none focus:ring-0 focus-visible:ring-0"
+              className="col-span-3 bg-transparent border-none text-5xl md:text-5xl outline-none ring-0 focus:outline-none focus:ring-0 focus-visible:ring-0"
               />
             <div className="flex items-center justify-center text-xl">
               SAT
@@ -157,19 +166,19 @@ export default function Home() {
           {priceType === 'custom' && (
             <Input
               type="number"
-              placeholder="Enter custom price"
+              placeholder="Premium or discount (%)"
               value={customPrice}
               onChange={(e) => setCustomPrice(e.target.value)}
               className="w-full bg-neutral-800 border border-neutral-700 text-white px-4 py-2 rounded-md"
             />
           )}
 
-          <Select value={paymentMethod} onValueChange={setPaymentMethod}>
+          <Select value={paymentMethod} onValueChange={setPaymentMethod} disabled={availablePaymentMethods.length === 0}>
             <SelectTrigger className="w-full bg-neutral-800 border border-neutral-700 text-white">
-              <SelectValue placeholder="▼ PAYMENT METHOD" />
+              <SelectValue placeholder={`▼ PAYMENT METHOD${paymentGroup ? ` · ${paymentGroup.country.toUpperCase()}` : ''}`} />
             </SelectTrigger>
             <SelectContent className="bg-neutral-900 border-neutral-700 text-white">
-              {paymentMethodsData.map((method) => (
+              {availablePaymentMethods.map((method) => (
                 <SelectItem key={method} value={method}>{method}</SelectItem>
               ))}
             </SelectContent>

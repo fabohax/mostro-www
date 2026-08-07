@@ -11,7 +11,7 @@ import { clearAuthSession, saveAuthSession } from '@/lib/authStorage'
 import { Spinner } from '@/components/ui/spinner'
 import { toast } from 'sonner'
 
-export default function Register() {
+export default function RegisterForm() {
   const [mnemonic, setMnemonic] = useState('')
   const [privkey, setPrivkey] = useState('')
   const [npub, setNpub] = useState('')
@@ -49,14 +49,46 @@ export default function Register() {
   }
 
   const handleCopy = async () => {
-    if (typeof navigator === 'undefined' || !navigator.clipboard) return
+    if (!mnemonic) return
+
     try {
-      await navigator.clipboard.writeText(mnemonic)
+      if (navigator.clipboard?.writeText) {
+        try {
+          await navigator.clipboard.writeText(mnemonic)
+          setCopied(true)
+          toast.success('Phrase Copied')
+          setTimeout(() => setCopied(false), 2000)
+          return
+        } catch {
+          // Fall back for browsers that expose the API but block clipboard writes.
+        }
+      }
+
+      const textarea = document.createElement('textarea')
+      textarea.value = mnemonic
+      textarea.setAttribute('readonly', '')
+      textarea.style.position = 'fixed'
+      textarea.style.opacity = '0'
+      document.body.appendChild(textarea)
+      textarea.select()
+
+      let copiedSuccessfully = false
+      try {
+        copiedSuccessfully = document.execCommand('copy')
+      } finally {
+        textarea.remove()
+      }
+
+      if (!copiedSuccessfully) {
+        throw new Error('The browser rejected the copy command')
+      }
+
       setCopied(true)
       toast.success('Phrase Copied')
       setTimeout(() => setCopied(false), 2000)
     } catch (err) {
       console.error('Clipboard error:', err)
+      toast.error('Could not copy the phrase. Please select and copy it manually.')
     }
   }
 
