@@ -32,6 +32,7 @@ export default function Home() {
 
   const [selectedTab, setSelectedTab] = useState('buy');
   const [amountMode, setAmountMode] = useState<'sats' | 'fiat'>('sats');
+  const [primaryAmountField, setPrimaryAmountField] = useState<'sats' | 'fiat'>('sats');
   const [currency, setCurrency] = useState('ARS');
   const [paymentMethod, setPaymentMethod] = useState('');
   const [customPaymentMethod, setCustomPaymentMethod] = useState('');
@@ -233,15 +234,19 @@ export default function Home() {
             </TabsList>
           </Tabs>
 
-          {amountMode === 'sats' ? satsField : fiatField}
+          {primaryAmountField === 'sats' ? satsField : fiatField}
 
           <div className="w-full">
             <Button
               type="button"
               variant="outline"
-              aria-label={`Enter ${amountMode === 'sats' ? 'fiat' : 'satoshis'} first`}
-              title={`Enter ${amountMode === 'sats' ? 'fiat' : 'satoshis'} first`}
-              onClick={() => setAmountMode((mode) => mode === 'sats' ? 'fiat' : 'sats')}
+              aria-label={`Show ${primaryAmountField === 'sats' ? 'fiat' : 'satoshis'} first`}
+              title={`Show ${primaryAmountField === 'sats' ? 'fiat' : 'satoshis'} first`}
+              onClick={() => {
+                const nextField = primaryAmountField === 'sats' ? 'fiat' : 'sats';
+                setPrimaryAmountField(nextField);
+                setAmountMode(nextField);
+              }}
               className="h-12 w-full rounded-lg border-neutral-600 bg-neutral-800 text-lime-400 hover:bg-neutral-700 hover:text-lime-300"
             >
               <ArrowUpDown className="size-5" />
@@ -249,7 +254,7 @@ export default function Home() {
             </Button>
           </div>
 
-          {amountMode === 'sats' ? fiatField : satsField}
+          {primaryAmountField === 'sats' ? fiatField : satsField}
 
           <div className="flex min-h-14 items-center justify-between rounded-lg border border-neutral-700 bg-neutral-800 px-5 py-3 text-sm text-white">
             <span className="text-neutral-400">

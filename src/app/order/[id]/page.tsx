@@ -1,12 +1,16 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import Header from '@/components/header';
 import { Card, CardContent } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
 import { getRelayUrl, parseRelayMessage } from '@/lib/relay';
 import { verifyEvent } from 'nostr-tools';
 import { Spinner } from '@/components/ui/spinner';
+import { getAuthSession } from '@/lib/authStorage';
+import { getOrderNotifications } from '@/lib/orderNotifications';
+import { takeMostroOrder, type TakeOrderResult } from '@/hooks/useTakeMostroOrder';
 
 interface MostroOrderEvent {
   id: string;
@@ -22,6 +26,7 @@ const KNOWN_TAGS = new Set([
   'd', 'k', 'f', 's', 'amt', 'fa', 'pm', 'premium', 'rating', 'source',
   'network', 'layer', 'expires_at', 'expiration', 'y', 'z', 'name', 'g', 'bond',
 ]);
+const ORDER_PROPAGATION_GRACE_MS = 5_000;
 
 function getTag(event: MostroOrderEvent, name: string): string[] {
   return event.tags.find((tag) => tag[0] === name)?.slice(1) ?? [];
@@ -86,11 +91,96 @@ function NextStep({ side, status }: { side?: string; status?: string }) {
   );
 }
 
+function TakeOrderModal({ orderSide, publicStatus, result, error, loading, onClose }: {
+  orderSide?: string;
+  publicStatus?: string;
+  result: TakeOrderResult | null;
+  error: string | null;
+  loading: boolean;
+  onClose: () => void;
+}) {
+  const takingSellOrder = orderSide === 'sell';
+  const escrowConfirmed = takingSellOrder && publicStatus === 'active';
+  const needsBuyerInvoice = result?.action === 'add-invoice';
+
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="take-order-title">
+      <Card className="w-full max-w-lg border-neutral-700 bg-neutral-900 text-white shadow-2xl">
+        <CardContent className="space-y-5 p-6">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-[0.2em] text-lime-400">
+              {takingSellOrder ? 'Buying bitcoin' : 'Selling bitcoin'}
+            </p>
+            <h2 id="take-order-title" className="mt-2 text-xl font-bold">
+              {takingSellOrder ? 'Awaiting seller escrow' : 'Escrow the sats'}
+            </h2>
+          </div>
+
+          {loading && (
+            <div className="flex items-center gap-3 rounded-lg border border-neutral-700 bg-neutral-800 p-4 text-neutral-300">
+              <Spinner label="Sending take order request" />
+              <span>Reserving the order with Mostro…</span>
+            </div>
+          )}
+
+          {error && <p className="rounded-lg border border-red-800 bg-red-950/40 p-4 text-sm text-red-200">{error}</p>}
+
+          {!loading && !error && takingSellOrder && (
+            <div className="rounded-lg border border-amber-800 bg-amber-950/30 p-4">
+              <p className="font-bold text-amber-200">{escrowConfirmed ? 'Seller escrow confirmed' : needsBuyerInvoice ? 'Payout invoice required' : 'Waiting for the seller'}</p>
+              <p className="mt-2 text-sm leading-6 text-neutral-300">
+                {escrowConfirmed
+                  ? 'The bitcoin is locked. Follow Mostro’s payment instructions before sending fiat.'
+                  : needsBuyerInvoice
+                    ? `Mostro reserved the order and needs a Lightning invoice${result?.amount ? ` for ${result.amount.toLocaleString()} sats` : ''} before it can wait for seller escrow.`
+                    : 'Do not send fiat. Keep this page open until Mostro confirms the seller locked the bitcoin.'}
+              </p>
+            </div>
+          )}
+
+          {!loading && !error && !takingSellOrder && result?.invoice && (
+            <div className="space-y-3">
+              <p className="text-sm text-neutral-300">Pay this Lightning hold invoice to lock the sats in escrow:</p>
+              <div className="max-h-36 overflow-y-auto break-all rounded-lg border border-neutral-700 bg-black p-4 text-xs text-lime-300">{result.invoice}</div>
+              <div className="grid grid-cols-2 gap-3">
+                <Button type="button" variant="outline" onClick={() => void navigator.clipboard.writeText(result.invoice!)} className="h-12 border-neutral-600 bg-neutral-800 text-white hover:text-white">COPY INVOICE</Button>
+                <Button asChild className="h-12 bg-lime-500 font-bold text-black hover:bg-lime-400">
+                  <a href={`lightning:${result.invoice}`}>OPEN WALLET</a>
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {!loading && !error && !takingSellOrder && result && !result.invoice && (
+            <p className="rounded-lg border border-amber-800 bg-amber-950/30 p-4 text-sm text-amber-200">
+              Mostro responded with “{result.action}” but did not include a Lightning invoice.
+            </p>
+          )}
+
+          {!loading && <Button type="button" variant="ghost" onClick={onClose} className="h-11 w-full text-neutral-300 hover:bg-neutral-800 hover:text-white">CLOSE</Button>}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
 export default function OrderDetailsPage() {
   const params = useParams();
+  const router = useRouter();
   const id = decodeURIComponent(Array.isArray(params?.id) ? params.id[0] : params?.id || '');
   const [order, setOrder] = useState<MostroOrderEvent | null>(null);
   const [loadState, setLoadState] = useState<'connecting' | 'loading' | 'empty' | 'error'>('connecting');
+  const [isOwnOrder, setIsOwnOrder] = useState(false);
+  const [takeModalOpen, setTakeModalOpen] = useState(false);
+  const [takeLoading, setTakeLoading] = useState(false);
+  const [takeResult, setTakeResult] = useState<TakeOrderResult | null>(null);
+  const [takeError, setTakeError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setIsOwnOrder(getOrderNotifications().some((notification) => (
+      notification.orderId === id && notification.type === 'confirmed'
+    )));
+  }, [id]);
 
   useEffect(() => {
     if (!id || id.length > 128) return;
@@ -104,6 +194,7 @@ export default function OrderDetailsPage() {
     }
 
     const socket = new WebSocket(RELAY);
+    let emptyStateTimer: number | undefined;
 
     socket.onopen = () => {
       setLoadState('loading');
@@ -129,6 +220,7 @@ export default function OrderDetailsPage() {
 
       if (data[0] === 'EVENT' && relayOrder?.kind === 38383 && verifyEvent(relayOrder)) {
         console.log('Matching event received:', data[2]);
+        if (emptyStateTimer) window.clearTimeout(emptyStateTimer);
         setOrder((current) => (
           !current || relayOrder.created_at > current.created_at ||
           (relayOrder.created_at === current.created_at && relayOrder.id > current.id)
@@ -137,7 +229,11 @@ export default function OrderDetailsPage() {
         ));
       } else if (data[0] === 'EOSE') {
         console.log('End of subscription event received');
-        setLoadState((state) => state === 'loading' ? 'empty' : state);
+        if (!emptyStateTimer) {
+          emptyStateTimer = window.setTimeout(() => {
+            setLoadState((state) => state === 'loading' ? 'empty' : state);
+          }, ORDER_PROPAGATION_GRACE_MS);
+        }
       } else {
         console.warn('Unexpected message from relay:', data);
       }
@@ -148,7 +244,10 @@ export default function OrderDetailsPage() {
       setLoadState('error');
     };
 
-    return () => socket.close();
+    return () => {
+      if (emptyStateTimer) window.clearTimeout(emptyStateTimer);
+      socket.close();
+    };
   }, [id]);
 
   const side = order ? getTag(order, 'k')[0] : undefined;
@@ -227,10 +326,34 @@ export default function OrderDetailsPage() {
                     <span className="text-sm text-neutral-400">Bond: <strong className="text-white">{getTag(order, 'bond')[0]}</strong></span>
                   )}
                 </div>
+
+                {status === 'pending' && !isOwnOrder && (
+                  <div className="border-t border-neutral-800 p-5">
+                    <Button
+                      type="button"
+                      onClick={() => {
+                        if (!getAuthSession()) {
+                          router.push('/auth');
+                          return;
+                        }
+                        setTakeModalOpen(true);
+                        setTakeLoading(true);
+                        setTakeResult(null);
+                        setTakeError(null);
+                        void takeMostroOrder(id, side ?? '').then(setTakeResult).catch((takeOrderError: unknown) => {
+                          setTakeError(takeOrderError instanceof Error ? takeOrderError.message : 'Unable to take this order');
+                        }).finally(() => setTakeLoading(false));
+                      }}
+                      className="h-14 w-full cursor-pointer bg-lime-500 text-base font-black text-black hover:bg-lime-400"
+                    >
+                      TAKE ORDER
+                    </Button>
+                  </div>
+                )}
               </CardContent>
             </Card>
 
-            <NextStep side={side} status={status} />
+            {isOwnOrder && <NextStep side={side} status={status} />}
 
             <Card className="border-neutral-800 bg-neutral-900/80 text-white">
               <CardContent className="p-5 sm:p-6">
@@ -285,6 +408,16 @@ export default function OrderDetailsPage() {
           </div>
         ) : null}
       </main>
+      {takeModalOpen && (
+        <TakeOrderModal
+          orderSide={side}
+          publicStatus={status}
+          result={takeResult}
+          error={takeError}
+          loading={takeLoading}
+          onClose={() => setTakeModalOpen(false)}
+        />
+      )}
     </div>
   );
 }

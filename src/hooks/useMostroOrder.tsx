@@ -13,6 +13,7 @@ import {
 } from 'nostr-tools';
 import { getRelayUrl, parseRelayMessage } from '@/lib/relay';
 import { addOrderNotification } from '@/lib/orderNotifications';
+import { getAuthSession } from '@/lib/authStorage';
 
 const MOSTRO_MESSAGE_KIND = 14;
 const RESPONSE_TIMEOUT_MS = 30_000;
@@ -234,7 +235,12 @@ export function useMostroOrder() {
         const orderId = responseOrder.id ?? responseOrder.payload?.order?.id;
         if (!orderId) return;
 
-        sessionStorage.setItem(`mostro-trade-key:${orderId}`, bytesToHex(tradeSecretKey));
+        const ownerNpub = getAuthSession()?.npub;
+        if (!ownerNpub) {
+          finish(new Error('Your login session expired before the order was confirmed'));
+          return;
+        }
+        sessionStorage.setItem(`mostro-trade-key:${ownerNpub}:${orderId}`, bytesToHex(tradeSecretKey));
         addOrderNotification({
           message: 'Mostro confirmed your order',
           orderId,
