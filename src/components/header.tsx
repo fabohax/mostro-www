@@ -15,6 +15,7 @@ import {
 import { getRelayUrls, parseRelayMessage } from '@/lib/relay'
 import { verifyEvent } from 'nostr-tools'
 import { Bell } from 'lucide-react'
+import ProfileModal from '@/components/profile-modal'
 
 interface PublicOrderEvent {
   id: string
@@ -32,6 +33,7 @@ function getOrderTag(event: PublicOrderEvent, name: string): string | undefined 
 
 export default function Header() {
   const [npub, setNpub] = useState<string | null>(null)
+  const [isProfileOpen, setIsProfileOpen] = useState(false)
   const [notifications, setNotifications] = useState<OrderNotification[]>([])
 
   useEffect(() => {
@@ -116,7 +118,7 @@ export default function Header() {
       type="button"
       variant="outline"
       title={latestNotification.message}
-      className={`h-8 gap-2 px-3 text-xs font-bold hover:text-white cursor-pointer ${notificationClass}`}
+      className={`h-8 shrink-0 gap-1.5 px-2 text-xs font-bold hover:text-white cursor-pointer sm:gap-2 sm:px-3 ${notificationClass}`}
     >
       <Bell className="size-3.5" />
       <span className="hidden sm:inline">{notificationLabel}</span>
@@ -125,21 +127,22 @@ export default function Header() {
   )
 
   return (
-    <header className="fixed top-0 left-0 right-0 z-50 flex items-center justify-between border-b border-neutral-900 bg-black/85 p-4 text-white backdrop-blur-md">
+    <header className="fixed inset-x-0 top-0 z-50 flex h-16 items-center justify-between gap-2 border-b border-neutral-900 bg-black/85 px-3 text-white backdrop-blur-md sm:px-4">
       {/* Logo */}
-      <div className="flex items-center">
-        <Link href="/">
+      <div className="flex min-w-0 items-center">
+        <Link href="/" className="shrink-0">
           <Image
             src="/mostro-iso.png"
             alt="Mostro Logo"
             width={91}
             height={27}
+            className="h-auto w-[72px] sm:w-[91px]"
           />
         </Link>
       </div>
 
       {/* Conditional button or npub */}
-      <div className="flex items-center gap-2">
+      <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
         {latestNotification?.orderId ? (
           <Link href={`/order/${encodeURIComponent(latestNotification.orderId)}`}>
             {notificationButton}
@@ -147,11 +150,14 @@ export default function Header() {
         ) : notificationButton}
 
         {npub ? (
-          <Link href={`/u/${npub}`}>
-            <Button className="border-lime-500 bg-transparent text-lime-300 hover:text-white hover:border-white cursor-pointer">
-              {npub.slice(0, 8)}…{npub.slice(-4)}
-            </Button>
-          </Link>
+          <Button
+            type="button"
+            onClick={() => setIsProfileOpen(true)}
+            className="h-8 max-w-32 border-lime-500 bg-transparent px-2 text-xs text-lime-300 hover:border-white hover:text-white sm:max-w-none sm:px-4 sm:text-sm cursor-pointer"
+          >
+              <span className="sm:hidden">{npub.slice(0, 5)}…{npub.slice(-3)}</span>
+              <span className="hidden sm:inline">{npub.slice(0, 8)}…{npub.slice(-4)}</span>
+          </Button>
         ) : (
           <Link href="/auth">
             <Button className="px-4 h-8 bg-lime-500 text-black font-bold rounded-sm hover:bg-lime-600 cursor-pointer">
@@ -160,6 +166,15 @@ export default function Header() {
           </Link>
         )}
       </div>
+
+      {npub && (
+        <ProfileModal
+          npub={npub}
+          open={isProfileOpen}
+          onClose={() => setIsProfileOpen(false)}
+          onLogout={() => setNpub(null)}
+        />
+      )}
     </header>
   )
 }

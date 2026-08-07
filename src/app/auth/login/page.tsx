@@ -37,7 +37,7 @@ export default function Login() {
       saveAuthSession({ privateKey: privkey, publicKey: pubkey, npub })
       setMnemonic('')
 
-      router.push(`/u/${npub}`)
+      router.push('/')
     } catch (err) {
       console.error(err)
       setError('Failed to login with provided mnemonic.')

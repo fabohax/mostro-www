@@ -108,8 +108,8 @@ export default function RegisterForm() {
   }
 
   return (
-    <div>
-      <Button type="button" disabled={isGenerating} className="bg-lime-500 text-black hover:bg-white cursor-pointer w-full lg:w-1/3" onClick={generateKey}>
+    <div className="w-full">
+      <Button type="button" disabled={isGenerating} className="w-full bg-lime-500 text-black hover:bg-white cursor-pointer sm:max-w-sm" onClick={generateKey}>
         {isGenerating ? <span className="flex items-center gap-2"><Spinner className="text-black" label="Generating key" /> Generating…</span> : 'Generate Key'}
       </Button>
 
@@ -117,9 +117,9 @@ export default function RegisterForm() {
 
       {privkey && (
         <>
-          <div className="bg-[#111] text-white border border-gray-500 p-4 rounded-xl space-y-2 mt-8 py-8 lg:w-1/3 mx-auto">
+          <div className="mx-auto mt-8 w-full max-w-xl space-y-2 rounded-xl border border-gray-500 bg-[#111] p-4 py-6 text-white sm:p-6 sm:py-8">
             <p className="font-semibold">Your Mnemonic is:</p>
-            <p className="break-words text-xl p-8 w-full text-center border border-gray-500 rounded-xl">{mnemonic}</p>
+            <p className="w-full break-words rounded-xl border border-gray-500 p-4 text-center text-base leading-7 sm:p-8 sm:text-xl">{mnemonic}</p>
             <Button onClick={handleCopy} variant="outline" className="w-full bg-white text-black border-white cursor-pointer">
               {copied ? '✓ Copied' : 'Copy Phrase'}
             </Button>
@@ -133,8 +133,8 @@ export default function RegisterForm() {
             </div>
           </div>
 
-          <div>
-            <Button disabled={isContinuing} onClick={handleLogin} className="bg-lime-500 text-black font-bold my-4 lg:w-1/3 cursor-pointer hover:bg-white">
+          <div className="relative mt-4 pb-4">
+            <Button disabled={isContinuing} onClick={handleLogin} className="h-auto min-h-9 w-full whitespace-normal bg-lime-500 py-2 font-bold text-black hover:bg-white cursor-pointer sm:max-w-sm">
               {isContinuing ? <span className="flex items-center gap-2"><Spinner className="text-black" label="Loading app" /> Loading…</span> : <>Mnemonic saved safely! Let&apos;s go!</>}
             </Button>
           </div>

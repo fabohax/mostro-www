@@ -1,6 +1,6 @@
 'use client';
 
-import { bytesToHex } from '@noble/hashes/utils';
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { finalizeEvent, generateSecretKey, getPublicKey, nip13, nip19, nip44, verifyEvent } from 'nostr-tools';
 import { getAuthSession } from '@/lib/authStorage';
 import { getRelayUrl, parseRelayMessage } from '@/lib/relay';
@@ -119,6 +119,79 @@ export async function takeMostroOrder(orderId: string, orderSide: string): Promi
         : undefined;
       sessionStorage.setItem(`mostro-trade-key:${ownerNpub}:${orderId}`, bytesToHex(tradeSecretKey));
       finish(undefined, { action: responseAction, invoice, amount: responseOrder.payload?.order?.amount });
+    };
+    socket.onerror = () => finish(new Error('Could not connect to the Mostro relay'));
+  });
+}
+
+export async function cancelMostroTake(orderId: string): Promise<TakeOrderResult> {
+  const ownerNpub = getAuthSession()?.npub;
+  if (!ownerNpub) throw new Error('Your login session expired');
+  const storedTradeKey = sessionStorage.getItem(`mostro-trade-key:${ownerNpub}:${orderId}`);
+  if (!storedTradeKey || !/^[0-9a-f]{64}$/i.test(storedTradeKey)) {
+    throw new Error('The trade key for this take request is unavailable');
+  }
+  const relay = getRelayUrl();
+  if (!relay) throw new Error('Relay URL is not defined');
+
+  const tradeSecretKey = hexToBytes(storedTradeKey);
+  const mostroPubkey = getMostroPubkey();
+  const tradePubkey = getPublicKey(tradeSecretKey);
+  const conversationKey = nip44.v2.utils.getConversationKey(tradeSecretKey, mostroPubkey);
+  const requestId = crypto.getRandomValues(new Uint32Array(1))[0];
+  const now = Math.floor(Date.now() / 1000);
+  const logicalMessage = { order: { version: 2, id: orderId, request_id: requestId, action: 'cancel', payload: null } };
+  const unsignedEvent = nip13.minePow({
+    pubkey: tradePubkey,
+    kind: MOSTRO_MESSAGE_KIND,
+    created_at: now,
+    tags: [['p', mostroPubkey], ['expiration', String(now + MESSAGE_EXPIRATION_SECONDS)]],
+    content: nip44.v2.encrypt(JSON.stringify([logicalMessage, null, null]), conversationKey),
+  }, MOSTRO_POW_DIFFICULTY);
+  const event = finalizeEvent({
+    kind: unsignedEvent.kind,
+    created_at: unsignedEvent.created_at,
+    tags: unsignedEvent.tags,
+    content: unsignedEvent.content,
+  }, tradeSecretKey);
+
+  return new Promise<TakeOrderResult>((resolve, reject) => {
+    const socket = new WebSocket(relay);
+    const subscriptionId = `cancel-take-${requestId}`;
+    let settled = false;
+    const finish = (error?: Error, result?: TakeOrderResult) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timeout);
+      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(['CLOSE', subscriptionId]));
+      socket.close();
+      if (error) reject(error); else resolve(result!);
+    };
+    const timeout = window.setTimeout(() => finish(new Error('Mostro did not confirm cancellation within 45 seconds')), RESPONSE_TIMEOUT_MS);
+
+    socket.onopen = () => {
+      socket.send(JSON.stringify(['REQ', subscriptionId, {
+        kinds: [MOSTRO_MESSAGE_KIND], authors: [mostroPubkey], '#p': [tradePubkey], since: now - 10,
+      }]));
+      socket.send(JSON.stringify(['EVENT', event]));
+    };
+    socket.onmessage = (message) => {
+      const data = parseRelayMessage(message.data);
+      if (!data) return;
+      if (data[0] === 'OK' && data[1] === event.id && data[2] !== true) {
+        finish(new Error(typeof data[3] === 'string' ? data[3] : 'Relay rejected the cancel request'));
+        return;
+      }
+      const responseEvent = data[2] as Parameters<typeof verifyEvent>[0] | undefined;
+      if (data[0] !== 'EVENT' || data[1] !== subscriptionId || !responseEvent) return;
+      const responseOrder = readResponse(responseEvent, conversationKey)?.order;
+      if (!responseOrder || (responseOrder.id && responseOrder.id !== orderId)) return;
+      if (responseOrder.action === 'cant-do') {
+        finish(new Error((responseOrder.payload?.cant_do || 'Mostro could not cancel this request').replaceAll('_', ' ')));
+        return;
+      }
+      if (responseOrder.action !== 'canceled') return;
+      finish(undefined, { action: 'canceled' });
     };
     socket.onerror = () => finish(new Error('Could not connect to the Mostro relay'));
   });

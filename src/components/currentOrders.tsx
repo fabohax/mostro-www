@@ -151,6 +151,7 @@ export function UserOpenOrders() {
 
 export default function CurrentOrders() {
   const [orders, setOrders] = useState<AvailableOrder[]>([]);
+  const [selectedSide, setSelectedSide] = useState<'buy' | 'sell'>('buy');
   const [relayStatus, setRelayStatus] = useState<'connecting' | 'loading' | 'ready' | 'error'>('connecting');
 
   useEffect(() => {
@@ -176,7 +177,6 @@ export default function CurrentOrders() {
           .map(toAvailableOrder)
           .filter((order): order is AvailableOrder => order !== null)
           .sort((a, b) => b.event.created_at - a.event.created_at)
-          .slice(0, MAX_VISIBLE_ORDERS)
       );
     };
 
@@ -234,12 +234,40 @@ export default function CurrentOrders() {
     return () => sockets.forEach((socket) => socket.close());
   }, []);
 
+  const visibleOrders = orders
+    .filter((order) => order.type === selectedSide)
+    .slice(0, MAX_VISIBLE_ORDERS);
+
   return (
-    <div className="p-6 max-w-4xl mx-auto text-white space-y-4">
+    <div className="mx-auto max-w-4xl space-y-4 p-4 text-white sm:p-6">
       <UserOpenOrders />
-      <div className="flex items-center justify-between gap-4">
-        <h2 className="text-xl font-bold">Recent Public Mostro Orders</h2>
+      <div className="flex items-start justify-between gap-4">
+        <h2 className="text-lg font-bold sm:text-xl">Recent Public Mostro Orders</h2>
         {relayStatus === 'ready' && <span className="text-xs text-lime-400">Live</span>}
+      </div>
+
+      <div
+        aria-label="Filter orders by side"
+        className="grid grid-cols-2 rounded-lg border border-neutral-700 bg-neutral-900 p-1"
+        role="group"
+      >
+        {(['buy', 'sell'] as const).map((side) => (
+          <button
+            key={side}
+            type="button"
+            aria-pressed={selectedSide === side}
+            onClick={() => setSelectedSide(side)}
+            className={`rounded-md px-4 py-2 text-sm font-bold transition-colors cursor-pointer ${
+              selectedSide === side
+                ? side === 'buy'
+                  ? 'bg-lime-500 text-black'
+                  : 'bg-orange-500 text-black'
+                : 'text-neutral-400 hover:bg-neutral-800 hover:text-white'
+            }`}
+          >
+            {side.toUpperCase()}
+          </button>
+        ))}
       </div>
 
       {(relayStatus === 'connecting' || relayStatus === 'loading') && (
@@ -253,20 +281,20 @@ export default function CurrentOrders() {
         <p className="text-red-400">Unable to load live orders.</p>
       )}
 
-      {orders.length === 0 && relayStatus === 'ready' && (
-        <p className="text-gray-400">No available Mostro orders right now.</p>
+      {visibleOrders.length === 0 && relayStatus === 'ready' && (
+        <p className="text-gray-400">No available {selectedSide.toUpperCase()} orders right now.</p>
       )}
 
-      {orders.map((order) => (
+      {visibleOrders.map((order) => (
         <Card key={order.orderId} className="gap-4 bg-neutral-900 border border-neutral-700 py-4">
           <CardContent className="space-y-4 px-4 text-sm font-mono text-white">
-            <div className="flex items-center justify-between gap-4">
+            <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
               <span className={order.type === 'sell' ? 'font-bold text-orange-400' : 'font-bold text-lime-400'}>
                 {order.type.toUpperCase()} BTC
               </span>
               <span className="text-xs text-neutral-400">{new Date(order.event.created_at * 1000).toLocaleString()}</span>
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 min-[380px]:grid-cols-2">
               <div><p className="text-neutral-500">Bitcoin</p><p>{order.amount}</p></div>
               <div><p className="text-neutral-500">Fiat</p><p>{order.fiatAmount} {order.currency}</p></div>
               <div><p className="text-neutral-500">Premium</p><p>{order.premium}%</p></div>

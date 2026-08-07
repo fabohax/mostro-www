@@ -180,7 +180,7 @@ export default function Home() {
   };
 
   const satsField = (
-    <div className="grid min-h-28 grid-cols-4 rounded-xl border border-neutral-700 bg-neutral-800 px-2 py-6 text-center text-white tracking-widest">
+    <div className="grid min-h-24 grid-cols-[minmax(0,3fr)_minmax(3.5rem,1fr)] rounded-xl border border-neutral-700 bg-neutral-800 px-2 py-4 text-center text-white sm:min-h-28 sm:py-6 sm:tracking-widest">
       <Input
         type="number"
         min="1"
@@ -191,14 +191,14 @@ export default function Home() {
           setAmountMode('sats');
           setAmount(e.target.value);
         }}
-        className="col-span-3 h-full border-none bg-transparent px-5 text-4xl font-semibold text-white outline-none ring-0 placeholder:text-neutral-500 focus-visible:ring-0 md:text-5xl"
+        className="h-full min-w-0 border-none bg-transparent px-2 text-2xl font-semibold text-white outline-none ring-0 placeholder:text-neutral-500 focus-visible:ring-0 sm:px-5 sm:text-4xl md:text-5xl"
       />
-      <div className="flex items-center justify-center text-xl font-semibold">SAT</div>
+      <div className="flex items-center justify-center text-base font-semibold sm:text-xl">SAT</div>
     </div>
   );
 
   const fiatField = (
-    <div className="grid min-h-28 grid-cols-4 rounded-xl border border-neutral-700 bg-neutral-800 px-2 py-6 text-center text-white tracking-widest">
+    <div className="grid min-h-24 grid-cols-[minmax(0,3fr)_minmax(3.5rem,1fr)] rounded-xl border border-neutral-700 bg-neutral-800 px-2 py-4 text-center text-white sm:min-h-28 sm:py-6 sm:tracking-widest">
       <Input
         type="number"
         min="1"
@@ -209,9 +209,9 @@ export default function Home() {
           setAmountMode('fiat');
           setFiatAmount(e.target.value);
         }}
-        className="col-span-3 h-full border-none bg-transparent px-5 text-4xl font-semibold text-white outline-none ring-0 placeholder:text-neutral-500 focus-visible:ring-0 md:text-5xl"
+        className="h-full min-w-0 border-none bg-transparent px-2 text-2xl font-semibold text-white outline-none ring-0 placeholder:text-neutral-500 focus-visible:ring-0 sm:px-5 sm:text-4xl md:text-5xl"
       />
-      <div className="flex items-center justify-center text-xl font-semibold">{currency}</div>
+      <div className="flex items-center justify-center text-base font-semibold sm:text-xl">{currency}</div>
     </div>
   );
 
@@ -222,7 +222,7 @@ export default function Home() {
       <main className="pt-16 md:h-screen md:overflow-hidden">
         <section className="border-neutral-800 p-4 md:fixed md:bottom-0 md:left-0 md:top-16 md:flex md:w-1/2 md:overflow-y-auto md:border-r md:p-6">
           <Card className="min-h-full w-full max-w-none border border-neutral-700 bg-neutral-900 shadow-lg">
-            <CardContent className="w-full space-y-5 px-5 py-5 md:px-8 md:py-8">
+            <CardContent className="w-full space-y-4 px-3 py-4 sm:space-y-5 sm:px-5 sm:py-5 md:px-8 md:py-8">
           <Tabs defaultValue="buy" value={selectedTab} onValueChange={setSelectedTab} className="w-full">
             <TabsList className="grid h-14 w-full grid-cols-2 bg-neutral-800 p-1">
               <TabsTrigger value="buy" className={selectedTab === 'buy' ? 'cursor-pointer bg-[#fff] text-base font-bold text-foreground' : 'cursor-pointer select-none text-base font-bold text-white'}>
@@ -256,7 +256,7 @@ export default function Home() {
 
           {primaryAmountField === 'sats' ? fiatField : satsField}
 
-          <div className="flex min-h-14 items-center justify-between rounded-lg border border-neutral-700 bg-neutral-800 px-5 py-3 text-sm text-white">
+          <div className="flex min-h-14 flex-wrap items-center justify-between gap-2 rounded-lg border border-neutral-700 bg-neutral-800 px-4 py-3 text-sm text-white sm:px-5">
             <span className="text-neutral-400">
               {isPriceLoading ? 'Loading Yadio price…' : fiatPerBtc
                 ? `1 BTC ≈ ${Math.round(fiatPerBtc).toLocaleString()} ${currency}`

@@ -7,9 +7,9 @@ export default function Dashboard() {
 
   return (
     <>
-        <div className="min-h-screen bg-[#101010] text-white p-0 font-mono space-y-6 items-center">
+        <div className="min-h-screen bg-[#101010] px-4 pb-8 pt-24 font-mono text-white sm:px-6">
             <Header/>
-            <span>Welcome to your dashboard</span>
+            <p className="mx-auto w-full max-w-4xl">Welcome to your dashboard</p>
         </div>
     </>
   )
