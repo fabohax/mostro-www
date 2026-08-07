@@ -6,12 +6,29 @@ import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import { getAuthSession } from '@/lib/authStorage'
 import {
+  addOrderNotification,
   getOrderNotifications,
-  markOrderNotificationsRead,
+  hasOrderNotification,
   ORDER_NOTIFICATIONS_UPDATED,
   type OrderNotification,
 } from '@/lib/orderNotifications'
+import { getRelayUrls, parseRelayMessage } from '@/lib/relay'
+import { verifyEvent } from 'nostr-tools'
 import { Bell } from 'lucide-react'
+
+interface PublicOrderEvent {
+  id: string
+  kind: number
+  tags: string[][]
+  created_at: number
+  pubkey: string
+  content: string
+  sig: string
+}
+
+function getOrderTag(event: PublicOrderEvent, name: string): string | undefined {
+  return event.tags.find((tag) => tag[0] === name)?.[1]
+}
 
 export default function Header() {
   const [npub, setNpub] = useState<string | null>(null)
@@ -31,25 +48,79 @@ export default function Header() {
     return () => window.removeEventListener(ORDER_NOTIFICATIONS_UPDATED, updateNotifications)
   }, [])
 
-  const unread = notifications.filter((notification) => !notification.read)
-  const latestUnread = unread[0]
-  const notificationClass = latestUnread?.type === 'rejected'
+  const trackedOrderIds = Array.from(new Set(
+    notifications
+      .filter((notification) => notification.orderId && notification.type === 'confirmed')
+      .map((notification) => notification.orderId as string)
+  ))
+  const trackedOrderKey = trackedOrderIds.join(',')
+
+  useEffect(() => {
+    if (!trackedOrderKey) return
+
+    const orderIds = trackedOrderKey.split(',')
+    const sockets = getRelayUrls().map((relay, index) => {
+      const socket = new WebSocket(relay)
+      const subscriptionId = `my-order-status-${index}`
+
+      socket.onopen = () => socket.send(JSON.stringify([
+        'REQ',
+        subscriptionId,
+        { kinds: [38383], '#d': orderIds },
+      ]))
+
+      socket.onmessage = (message) => {
+        const data = parseRelayMessage(message.data)
+        const event = data?.[2] as PublicOrderEvent | undefined
+        if (
+          data?.[0] !== 'EVENT' ||
+          data[1] !== subscriptionId ||
+          event?.kind !== 38383 ||
+          !verifyEvent(event)
+        ) return
+
+        const orderId = getOrderTag(event, 'd')
+        if (!orderId || !orderIds.includes(orderId) || getOrderTag(event, 's') !== 'active') return
+        if (hasOrderNotification(orderId, 'accepted')) return
+
+        addOrderNotification({
+          orderId,
+          type: 'accepted',
+          message: 'Someone accepted your order',
+        })
+      }
+
+      return socket
+    })
+
+    return () => sockets.forEach((socket) => socket.close())
+  }, [trackedOrderKey])
+
+  const latestNotification = notifications[0]
+  const notificationClass = latestNotification?.type === 'rejected'
     ? 'border-red-700 bg-red-950/80 text-red-200 hover:bg-red-900/80'
-    : latestUnread?.type === 'action-required'
+    : latestNotification?.type === 'action-required'
       ? 'border-amber-700 bg-amber-950/80 text-amber-200 hover:bg-amber-900/80'
       : 'border-lime-700 bg-lime-950/80 text-lime-200 hover:bg-lime-900/80'
 
-  const notificationLabel = latestUnread && (
+  const notificationLabel = latestNotification?.type === 'accepted'
+    ? 'ORDER ACCEPTED'
+    : latestNotification?.type === 'confirmed'
+      ? 'ORDER CREATED'
+      : latestNotification?.type === 'rejected'
+        ? 'ORDER REJECTED'
+        : 'ACTION REQUIRED'
+
+  const notificationButton = latestNotification && (
     <Button
       type="button"
       variant="outline"
-      onClick={markOrderNotificationsRead}
-      title={latestUnread.message}
-      className={`h-8 gap-2 px-3 text-xs font-bold ${notificationClass}`}
+      title={latestNotification.message}
+      className={`h-8 gap-2 px-3 text-xs font-bold hover:text-white cursor-pointer ${notificationClass}`}
     >
       <Bell className="size-3.5" />
-      <span className="hidden sm:inline">ORDER UPDATE</span>
-      <span className="rounded-full bg-current/15 px-1.5 py-0.5">{unread.length}</span>
+      <span className="hidden sm:inline">{notificationLabel}</span>
+      <span className="rounded-full bg-current/15 px-1.5 py-0.5">{notifications.length}</span>
     </Button>
   )
 
@@ -69,11 +140,11 @@ export default function Header() {
 
       {/* Conditional button or npub */}
       <div className="flex items-center gap-2">
-        {latestUnread?.orderId ? (
-          <Link href={`/order/${encodeURIComponent(latestUnread.orderId)}`} onClick={markOrderNotificationsRead}>
-            {notificationLabel}
+        {latestNotification?.orderId ? (
+          <Link href={`/order/${encodeURIComponent(latestNotification.orderId)}`}>
+            {notificationButton}
           </Link>
-        ) : notificationLabel}
+        ) : notificationButton}
 
         {npub ? (
           <Link href={`/u/${npub}`}>

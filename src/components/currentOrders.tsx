@@ -5,11 +5,13 @@ import { useEffect, useState } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Spinner } from '@/components/ui/spinner';
 import { getRelayUrls, parseRelayMessage } from '@/lib/relay';
+import { getOrderNotifications, ORDER_NOTIFICATIONS_UPDATED } from '@/lib/orderNotifications';
 import { verifyEvent } from 'nostr-tools';
 
 const MOSTRO_ORDER_KIND = 38383;
 const ORDER_LOOKBACK_SECONDS = 7 * 24 * 60 * 60;
 const MAX_VISIBLE_ORDERS = 20;
+const CLOSED_ORDER_STATUSES = new Set(['canceled', 'cancelled', 'expired', 'settled', 'success', 'completed']);
 
 interface MostroOrderEvent {
   id: string;
@@ -64,6 +66,87 @@ function toAvailableOrder(event: MostroOrderEvent): AvailableOrder | null {
     paymentMethods: getTag(event, 'pm') ?? [],
     premium: getTag(event, 'premium')?.[0] ?? '0',
   };
+}
+
+export function UserOpenOrders() {
+  const [orderIds, setOrderIds] = useState<string[]>([]);
+  const [orders, setOrders] = useState<MostroOrderEvent[]>([]);
+
+  useEffect(() => {
+    const refreshIds = () => setOrderIds(Array.from(new Set(
+      getOrderNotifications()
+        .filter((notification) => notification.orderId && notification.type === 'confirmed')
+        .map((notification) => notification.orderId as string)
+    )));
+    refreshIds();
+    window.addEventListener(ORDER_NOTIFICATIONS_UPDATED, refreshIds);
+    return () => window.removeEventListener(ORDER_NOTIFICATIONS_UPDATED, refreshIds);
+  }, []);
+
+  const orderKey = orderIds.join(',');
+
+  useEffect(() => {
+    if (!orderKey) {
+      setOrders([]);
+      return;
+    }
+
+    const trackedIds = orderKey.split(',');
+    const latestByOrder = new Map<string, MostroOrderEvent>();
+    const sockets = getRelayUrls().map((relay, index) => {
+      const socket = new WebSocket(relay);
+      const subscriptionId = `user-open-orders-${index}`;
+      socket.onopen = () => socket.send(JSON.stringify([
+        'REQ', subscriptionId, { kinds: [MOSTRO_ORDER_KIND], '#d': trackedIds },
+      ]));
+      socket.onmessage = (message) => {
+        const data = parseRelayMessage(message.data);
+        const event = data?.[2] as MostroOrderEvent | undefined;
+        if (data?.[0] !== 'EVENT' || data[1] !== subscriptionId || !event || !verifyEvent(event)) return;
+        const orderId = getTag(event, 'd')?.[0];
+        if (!orderId || !trackedIds.includes(orderId) || !isNewer(event, latestByOrder.get(orderId))) return;
+        latestByOrder.set(orderId, event);
+        setOrders(Array.from(latestByOrder.values()).filter((candidate) => {
+          const status = getTag(candidate, 's')?.[0];
+          return Boolean(status && !CLOSED_ORDER_STATUSES.has(status));
+        }).sort((a, b) => b.created_at - a.created_at));
+      };
+      return socket;
+    });
+    return () => sockets.forEach((socket) => socket.close());
+  }, [orderKey]);
+
+  if (!orderIds.length) return null;
+
+  return (
+    <section className="mb-8 space-y-3">
+      <div className="flex items-center justify-between">
+        <h2 className="text-xl font-bold">Your open orders</h2>
+        <span className="text-xs text-lime-400">Live</span>
+      </div>
+      {!orders.length && <p className="text-sm text-neutral-500">No open orders.</p>}
+      {orders.map((event) => {
+        const orderId = getTag(event, 'd')?.[0] as string;
+        const side = getTag(event, 'k')?.[0] ?? 'order';
+        const status = getTag(event, 's')?.[0] ?? 'unknown';
+        const amount = getTag(event, 'amt')?.[0] ?? '0';
+        const currency = getTag(event, 'f')?.[0] ?? '';
+        const fiat = getTag(event, 'fa')?.join('–') ?? '—';
+        return (
+          <Link key={orderId} href={`/order/${encodeURIComponent(orderId)}`} className="block rounded-lg border border-lime-900 bg-lime-950/20 p-4 transition-colors hover:border-lime-600">
+            <div className="flex items-center justify-between gap-3">
+              <span className="font-bold uppercase text-white">{side} BTC</span>
+              <span className="rounded-full border border-lime-800 px-2 py-1 text-xs font-bold uppercase text-lime-300">{status}</span>
+            </div>
+            <div className="mt-3 grid grid-cols-2 gap-3 text-sm">
+              <div><p className="text-neutral-500">Bitcoin</p><p>{amount === '0' ? 'Market' : `${Number(amount).toLocaleString()} sats`}</p></div>
+              <div><p className="text-neutral-500">Fiat</p><p>{fiat} {currency}</p></div>
+            </div>
+          </Link>
+        );
+      })}
+    </section>
+  );
 }
 
 export default function CurrentOrders() {
@@ -153,6 +236,7 @@ export default function CurrentOrders() {
 
   return (
     <div className="p-6 max-w-4xl mx-auto text-white space-y-4">
+      <UserOpenOrders />
       <div className="flex items-center justify-between gap-4">
         <h2 className="text-xl font-bold">Recent Public Mostro Orders</h2>
         {relayStatus === 'ready' && <span className="text-xs text-lime-400">Live</span>}

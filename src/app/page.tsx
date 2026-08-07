@@ -190,7 +190,7 @@ export default function Home() {
           setAmountMode('sats');
           setAmount(e.target.value);
         }}
-        className="col-span-3 h-full bg-transparent px-5 text-4xl font-semibold outline-none ring-0 border-none focus-visible:ring-0 md:text-5xl"
+        className="col-span-3 h-full border-none bg-transparent px-5 text-4xl font-semibold text-white outline-none ring-0 placeholder:text-neutral-500 focus-visible:ring-0 md:text-5xl"
       />
       <div className="flex items-center justify-center text-xl font-semibold">SAT</div>
     </div>
@@ -208,7 +208,7 @@ export default function Home() {
           setAmountMode('fiat');
           setFiatAmount(e.target.value);
         }}
-        className="col-span-3 h-full bg-transparent px-5 text-4xl font-semibold outline-none ring-0 border-none focus-visible:ring-0 md:text-5xl"
+        className="col-span-3 h-full border-none bg-transparent px-5 text-4xl font-semibold text-white outline-none ring-0 placeholder:text-neutral-500 focus-visible:ring-0 md:text-5xl"
       />
       <div className="flex items-center justify-center text-xl font-semibold">{currency}</div>
     </div>
@@ -264,7 +264,7 @@ export default function Home() {
               </SelectTrigger>
               <SelectContent className="bg-neutral-900 border border-neutral-700 text-white">
                 {currenciesData.map((cur) => (
-                  <SelectItem key={cur} value={cur}>{cur}</SelectItem>
+                  <SelectItem key={cur} value={cur} className="text-white focus:bg-neutral-800 focus:text-white">{cur}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -276,7 +276,7 @@ export default function Home() {
               placeholder="Premium or discount % (optional)"
               value={customPrice}
               onChange={(e) => setCustomPrice(e.target.value)}
-              className="h-14 w-full rounded-lg border border-neutral-700 bg-neutral-800 px-5 text-base text-white"
+              className="h-14 w-full rounded-lg border border-neutral-700 bg-neutral-800 px-5 text-base text-white placeholder:text-neutral-500"
             />
           )}
 
@@ -290,11 +290,11 @@ export default function Home() {
             <SelectTrigger className="h-14 w-full border border-neutral-700 bg-neutral-800 px-5 text-base text-white">
               <SelectValue placeholder={`▼ PAYMENT METHOD${paymentGroup ? ` · ${paymentGroup.country.toUpperCase()}` : ''}`} />
             </SelectTrigger>
-            <SelectContent className="bg-neutral-900 border-neutral-700 text-white">
+            <SelectContent className="border-neutral-700 bg-neutral-900 text-white">
               {availablePaymentMethods.map((method) => (
-                <SelectItem key={method} value={method}>{method}</SelectItem>
+                <SelectItem key={method} value={method} className="text-white focus:bg-neutral-800 focus:text-white">{method}</SelectItem>
               ))}
-              <SelectItem value={CUSTOM_PAYMENT_METHOD}>Custom</SelectItem>
+              <SelectItem value={CUSTOM_PAYMENT_METHOD} className="text-white focus:bg-neutral-800 focus:text-white">Custom</SelectItem>
             </SelectContent>
           </Select>
 
@@ -306,7 +306,7 @@ export default function Home() {
               placeholder="Enter a specific payment method"
               value={customPaymentMethod}
               onChange={(event) => setCustomPaymentMethod(event.target.value)}
-              className="h-14 w-full rounded-lg border border-neutral-700 bg-neutral-800 px-5 text-base text-white"
+              className="h-14 w-full rounded-lg border border-neutral-700 bg-neutral-800 px-5 text-base text-white placeholder:text-neutral-500"
               autoFocus
             />
           )}

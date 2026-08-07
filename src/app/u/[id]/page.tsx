@@ -8,19 +8,12 @@ import { clearAuthSession, getAuthSession } from '@/lib/authStorage'
 import { getRelayUrl, parseRelayMessage } from '@/lib/relay'
 import { verifyEvent } from 'nostr-tools'
 import { LoadingScreen, Spinner } from '@/components/ui/spinner'
+import { UserOpenOrders } from '@/components/currentOrders'
 
 export default function UserProfile() {
   const router = useRouter()
   const params = useParams()
   const id = Array.isArray(params?.id) ? params.id[0] : params?.id
-  interface UserOrder {
-    id: string
-    type: string
-    amount: number
-    [key: string]: string | number | boolean | null | undefined // Adjust this to match the exact structure of your order data
-  }
-
-  const [userOrders, setUserOrders] = useState<UserOrder[]>([])
   const [relayStatus, setRelayStatus] = useState<'connecting' | 'connected' | 'error'>('connecting')
 
   useEffect(() => {
@@ -85,40 +78,6 @@ export default function UserProfile() {
     setIsReady(true)
   }, [id])
 
-  useEffect(() => {
-    if (!isCurrentUser || !localData.pubkey) return
-  
-    const relay = getRelayUrl()
-    if (!relay) return
-    const socket = new WebSocket(relay)
-  
-    socket.onopen = () => {
-      const filter = {
-        kinds: [38383], // Kind de órdenes según Mostro
-        authors: [localData.pubkey] // clave pública hex
-      }
-      socket.send(JSON.stringify(['REQ', 'user-orders-sub', filter]))
-    }
-  
-    socket.onmessage = (msg) => {
-      try {
-        const data = parseRelayMessage(msg.data)
-        if (data?.[0] === 'EVENT' && typeof data[2] === 'object' && data[2] !== null && verifyEvent(data[2] as Parameters<typeof verifyEvent>[0])) {
-          const event = data[2] as Parameters<typeof verifyEvent>[0]
-          const content = JSON.parse(event.content)
-          setUserOrders(prev => [...prev, content])
-        }
-      } catch (e) {
-        console.error('Error parsing order from relay:', e)
-      }
-    }
-  
-    return () => {
-      socket.close()
-    }
-  }, [isCurrentUser, localData.pubkey])
-  
-
   const handleLogout = () => {
     clearAuthSession()
 
@@ -154,16 +113,9 @@ export default function UserProfile() {
               </div>
             </div>
 
-            {isCurrentUser && userOrders.length > 0 && (
-              <div className="mt-12 space-y-4">
-                <h2 className="text-xl font-bold">My Orders from Mostro Relay</h2>
-                {userOrders.map((order, i) => (
-                  <div key={i} className="bg-neutral-900 border border-neutral-700 p-4 rounded text-sm">
-                    <pre className="text-white whitespace-pre-wrap break-words">{JSON.stringify(order, null, 2)}</pre>
-                  </div>
-                ))}
-              </div>
-            )}
+            <div className="mt-12">
+              <UserOpenOrders />
+            </div>
 
             <div className="mt-6 flex justify-center">
               <button

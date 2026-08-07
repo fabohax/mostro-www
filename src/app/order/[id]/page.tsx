@@ -65,6 +65,27 @@ function DetailRow({ label, value, mono = false }: { label: string; value: React
   );
 }
 
+function NextStep({ side, status }: { side?: string; status?: string }) {
+  if (status !== 'active') return null;
+
+  const isSeller = side === 'sell';
+  return (
+    <Card id="next-step" className="scroll-mt-24 border-lime-700 bg-lime-950/30 text-white shadow-lg shadow-lime-950/20">
+      <CardContent className="p-5 sm:p-6">
+        <p className="text-xs font-bold uppercase tracking-[0.2em] text-lime-400">Order accepted · Next step</p>
+        <h2 className="mt-2 text-xl font-bold">
+          {isSeller ? 'Escrow the bitcoin' : 'Pay the seller after escrow is confirmed'}
+        </h2>
+        <p className="mt-2 text-sm leading-6 text-neutral-300">
+          {isSeller
+            ? 'Open the private Mostro message for this trade and pay the Lightning hold invoice to lock the bitcoin in escrow before it expires.'
+            : 'Do not send fiat yet. Continue only after Mostro confirms the bitcoin is locked and provides the payment instructions.'}
+        </p>
+      </CardContent>
+    </Card>
+  );
+}
+
 export default function OrderDetailsPage() {
   const params = useParams();
   const id = decodeURIComponent(Array.isArray(params?.id) ? params.id[0] : params?.id || '');
@@ -108,8 +129,12 @@ export default function OrderDetailsPage() {
 
       if (data[0] === 'EVENT' && relayOrder?.kind === 38383 && verifyEvent(relayOrder)) {
         console.log('Matching event received:', data[2]);
-        setOrder(relayOrder);
-        socket.close();
+        setOrder((current) => (
+          !current || relayOrder.created_at > current.created_at ||
+          (relayOrder.created_at === current.created_at && relayOrder.id > current.id)
+            ? relayOrder
+            : current
+        ));
       } else if (data[0] === 'EOSE') {
         console.log('End of subscription event received');
         setLoadState((state) => state === 'loading' ? 'empty' : state);
@@ -204,6 +229,8 @@ export default function OrderDetailsPage() {
                 </div>
               </CardContent>
             </Card>
+
+            <NextStep side={side} status={status} />
 
             <Card className="border-neutral-800 bg-neutral-900/80 text-white">
               <CardContent className="p-5 sm:p-6">

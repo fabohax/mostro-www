@@ -7,9 +7,15 @@ export interface OrderNotification {
   id: string;
   orderId?: string;
   message: string;
-  type: 'confirmed' | 'rejected' | 'action-required';
+  type: 'confirmed' | 'accepted' | 'rejected' | 'action-required';
   createdAt: number;
   read: boolean;
+}
+
+export function hasOrderNotification(orderId: string, type: OrderNotification['type']): boolean {
+  return getOrderNotifications().some(
+    (notification) => notification.orderId === orderId && notification.type === type
+  );
 }
 
 export function getOrderNotifications(): OrderNotification[] {
