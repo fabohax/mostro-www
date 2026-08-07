@@ -1,9 +1,8 @@
 const MAX_RELAY_MESSAGE_BYTES = 1_000_000
 const DEFAULT_RELAY_URL = 'wss://relay.mostro.network'
+const FALLBACK_RELAY_URLS = ['wss://relay.damus.io', 'wss://nos.lol']
 
-export function getRelayUrl(): string | null {
-  const configured = process.env.NEXT_PUBLIC_RELAY_URL?.split(',')[0]?.trim() || DEFAULT_RELAY_URL
-
+function validateRelayUrl(configured: string): string | null {
   try {
     const url = new URL(configured)
     const secure = url.protocol === 'wss:'
@@ -17,6 +16,21 @@ export function getRelayUrl(): string | null {
   } catch {
     return null
   }
+}
+
+export function getRelayUrl(): string | null {
+  const configured = process.env.NEXT_PUBLIC_RELAY_URL?.split(',')[0]?.trim() || DEFAULT_RELAY_URL
+  return validateRelayUrl(configured)
+}
+
+export function getRelayUrls(): string[] {
+  const configured = process.env.NEXT_PUBLIC_RELAY_URL
+    ?.split(',')
+    .map((relay) => relay.trim())
+    .filter(Boolean)
+  const candidates = configured?.length ? configured : [DEFAULT_RELAY_URL, ...FALLBACK_RELAY_URLS]
+
+  return Array.from(new Set(candidates.map(validateRelayUrl).filter((relay): relay is string => relay !== null)))
 }
 
 export function parseRelayMessage(data: unknown): unknown[] | null {

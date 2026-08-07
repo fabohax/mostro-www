@@ -1,15 +1,15 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Spinner } from '@/components/ui/spinner';
-import { getRelayUrl, parseRelayMessage } from '@/lib/relay';
-import { nip19, verifyEvent } from 'nostr-tools';
+import { getRelayUrls, parseRelayMessage } from '@/lib/relay';
+import { verifyEvent } from 'nostr-tools';
 
 const MOSTRO_ORDER_KIND = 38383;
-const DEFAULT_MOSTRO_PUBKEY = '82fa8cb978b43c79b2156585bac2c011176a21d2aead6d9f7c575c005be88390';
 const ORDER_LOOKBACK_SECONDS = 7 * 24 * 60 * 60;
+const MAX_VISIBLE_ORDERS = 20;
 
 interface MostroOrderEvent {
   id: string;
@@ -36,21 +36,6 @@ function getTag(event: MostroOrderEvent, name: string): string[] | undefined {
   return event.tags.find((tag) => tag[0] === name)?.slice(1);
 }
 
-function getMostroPubkey(): string {
-  const configured = process.env.NEXT_PUBLIC_MOSTRO_PUBKEY?.trim();
-  if (!configured) return DEFAULT_MOSTRO_PUBKEY;
-  if (/^[0-9a-f]{64}$/i.test(configured)) return configured.toLowerCase();
-
-  try {
-    const decoded = nip19.decode(configured);
-    return decoded.type === 'npub' && typeof decoded.data === 'string'
-      ? decoded.data
-      : DEFAULT_MOSTRO_PUBKEY;
-  } catch {
-    return DEFAULT_MOSTRO_PUBKEY;
-  }
-}
-
 function isNewer(next: MostroOrderEvent, current?: MostroOrderEvent): boolean {
   return !current || next.created_at > current.created_at ||
     (next.created_at === current.created_at && next.id > current.id);
@@ -61,7 +46,7 @@ function toAvailableOrder(event: MostroOrderEvent): AvailableOrder | null {
   const type = getTag(event, 'k')?.[0];
   const status = getTag(event, 's')?.[0];
   const currency = getTag(event, 'f')?.[0];
-  const expiresAt = Number(getTag(event, 'expires_at')?.[0]);
+  const expiresAt = Number(getTag(event, 'expiration')?.[0] ?? getTag(event, 'expires_at')?.[0]);
 
   if (!orderId || (type !== 'buy' && type !== 'sell') || status !== 'pending' || !currency) return null;
   if (Number.isFinite(expiresAt) && expiresAt > 0 && expiresAt <= Date.now() / 1000) return null;
@@ -84,90 +69,92 @@ function toAvailableOrder(event: MostroOrderEvent): AvailableOrder | null {
 export default function CurrentOrders() {
   const [orders, setOrders] = useState<AvailableOrder[]>([]);
   const [relayStatus, setRelayStatus] = useState<'connecting' | 'loading' | 'ready' | 'error'>('connecting');
-  const latestByOrder = useRef(new Map<string, MostroOrderEvent>());
 
   useEffect(() => {
-    const RELAY = getRelayUrl();
+    const relays = getRelayUrls();
 
-    if (!RELAY) {
-      console.error('Relay URL is not defined');
+    if (relays.length === 0) {
+      console.error('No valid relay URL is defined');
       setRelayStatus('error');
       return;
     }
 
-    const socket = new WebSocket(RELAY);
-    const mostroPubkey = getMostroPubkey();
+    const latestByOrder = new Map<string, MostroOrderEvent>();
+    let completedRelays = 0;
+    let usableRelays = 0;
 
     const updateOrders = (relayOrder: MostroOrderEvent) => {
       const orderId = getTag(relayOrder, 'd')?.[0];
-      if (!orderId || !isNewer(relayOrder, latestByOrder.current.get(orderId))) return;
+      if (!orderId || !isNewer(relayOrder, latestByOrder.get(orderId))) return;
 
-      latestByOrder.current.set(orderId, relayOrder);
+      latestByOrder.set(orderId, relayOrder);
       setOrders(
-        Array.from(latestByOrder.current.values())
+        Array.from(latestByOrder.values())
           .map(toAvailableOrder)
           .filter((order): order is AvailableOrder => order !== null)
           .sort((a, b) => b.event.created_at - a.event.created_at)
+          .slice(0, MAX_VISIBLE_ORDERS)
       );
     };
 
-    socket.onopen = () => {
-      setRelayStatus('loading');
+    const sockets = relays.map((relay, index) => {
+      const subscriptionId = `mostro-orders-${index}`;
+      const socket = new WebSocket(relay);
 
-      const req = [
-        'REQ',
-        'mostro-orders',
-        {
-          kinds: [MOSTRO_ORDER_KIND],
-          authors: [mostroPubkey],
-          '#z': ['order'],
-          since: Math.floor(Date.now() / 1000) - ORDER_LOOKBACK_SECONDS,
-          limit: 200,
+      socket.onopen = () => {
+        usableRelays += 1;
+        setRelayStatus('loading');
+        socket.send(JSON.stringify([
+          'REQ',
+          subscriptionId,
+          {
+            kinds: [MOSTRO_ORDER_KIND],
+            '#z': ['order'],
+            since: Math.floor(Date.now() / 1000) - ORDER_LOOKBACK_SECONDS,
+            limit: 200,
+          },
+        ]));
+      };
+
+      socket.onmessage = (message) => {
+        try {
+          const data = parseRelayMessage(message.data);
+          if (data?.[0] === 'EOSE' && data[1] === subscriptionId) {
+            setRelayStatus('ready');
+            return;
+          }
+
+          const relayOrder = data?.[2] as MostroOrderEvent | undefined;
+          if (
+            data?.[0] === 'EVENT' &&
+            data[1] === subscriptionId &&
+            relayOrder?.kind === MOSTRO_ORDER_KIND &&
+            getTag(relayOrder, 'z')?.[0] === 'order' &&
+            verifyEvent(relayOrder)
+          ) {
+            updateOrders(relayOrder);
+          }
+        } catch (error) {
+          console.error(`[Relay] Error parsing message from ${relay}:`, error);
         }
-      ];
+      };
 
-      socket.send(JSON.stringify(req));
-    };
+      socket.onerror = () => console.error(`[Relay] Connection error: ${relay}`);
+      socket.onclose = () => {
+        completedRelays += 1;
+        if (completedRelays === relays.length && usableRelays === 0) setRelayStatus('error');
+      };
 
-    socket.onmessage = (event) => {
-      try {
-        const data = parseRelayMessage(event.data);
-        if (data?.[0] === 'EOSE' && data[1] === 'mostro-orders') {
-          setRelayStatus('ready');
-          return;
-        }
+      return socket;
+    });
 
-        const relayOrder = data?.[2] as MostroOrderEvent | undefined;
-        if (
-          data?.[0] === 'EVENT' &&
-          data[1] === 'mostro-orders' &&
-          relayOrder?.kind === MOSTRO_ORDER_KIND &&
-          relayOrder.pubkey === mostroPubkey &&
-          verifyEvent(relayOrder)
-        ) {
-          updateOrders(relayOrder);
-        }
-      } catch (error) {
-        console.error('[Relay] Error parsing:', error);
-      }
-    };
-
-    socket.onerror = (err) => {
-      console.error('[Relay] Connection error ❌', err);
-      setRelayStatus('error');
-    };
-
-    socket.onclose = () => {
-      setRelayStatus((status) => status === 'connecting' || status === 'loading' ? 'error' : status);
-    };
-
-    return () => socket.close();
+    return () => sockets.forEach((socket) => socket.close());
   }, []);
 
   return (
     <div className="p-6 max-w-4xl mx-auto text-white space-y-4">
       <div className="flex items-center justify-between gap-4">
-        <h2 className="text-xl font-bold">Available Mostro Orders</h2>
+        <h2 className="text-xl font-bold">Recent Public Mostro Orders</h2>
         {relayStatus === 'ready' && <span className="text-xs text-lime-400">Live</span>}
       </div>
 
