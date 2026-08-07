@@ -8,6 +8,8 @@ import { bytesToHex } from '@noble/hashes/utils'
 import { getPublicKey } from '@noble/secp256k1'
 import { nip19 } from 'nostr-tools'
 import { clearAuthSession, saveAuthSession } from '@/lib/authStorage'
+import { Spinner } from '@/components/ui/spinner'
+import { toast } from 'sonner'
 
 export default function Register() {
   const [mnemonic, setMnemonic] = useState('')
@@ -15,24 +17,35 @@ export default function Register() {
   const [npub, setNpub] = useState('')
   const [error, setError] = useState('')
   const [copied, setCopied] = useState(false)
+  const [isGenerating, setIsGenerating] = useState(false)
+  const [isContinuing, setIsContinuing] = useState(false)
 
   const router = useRouter()
 
   const generateKey = async () => {
-    const mnemonicPhrase = bip39.generateMnemonic()
-    const seed = await bip39.mnemonicToSeed(mnemonicPhrase)
-    const privateKeyBytes = seed.slice(0, 32)
-    const privateKeyHex = bytesToHex(privateKeyBytes)
-    const pubkeyBytes = getPublicKey(privateKeyHex, true).slice(1)
-    const pubkeyHex = bytesToHex(pubkeyBytes)
-    const npubFormat = nip19.npubEncode(pubkeyHex)
+    setIsGenerating(true)
+    setError('')
+    try {
+      const mnemonicPhrase = bip39.generateMnemonic()
+      const seed = await bip39.mnemonicToSeed(mnemonicPhrase)
+      const privateKeyBytes = seed.slice(0, 32)
+      const privateKeyHex = bytesToHex(privateKeyBytes)
+      const pubkeyBytes = getPublicKey(privateKeyHex, true).slice(1)
+      const pubkeyHex = bytesToHex(pubkeyBytes)
+      const npubFormat = nip19.npubEncode(pubkeyHex)
 
-    setMnemonic(mnemonicPhrase)
-    setPrivkey(privateKeyHex)
-    setNpub(npubFormat)
+      setMnemonic(mnemonicPhrase)
+      setPrivkey(privateKeyHex)
+      setNpub(npubFormat)
 
-    clearAuthSession()
-    saveAuthSession({ privateKey: privateKeyHex, publicKey: pubkeyHex, npub: npubFormat })
+      clearAuthSession()
+      saveAuthSession({ privateKey: privateKeyHex, publicKey: pubkeyHex, npub: npubFormat })
+    } catch (err) {
+      console.error('Key generation error:', err)
+      setError('Unable to generate a key. Please try again or check that browser storage is enabled.')
+    } finally {
+      setIsGenerating(false)
+    }
   }
 
   const handleCopy = async () => {
@@ -40,6 +53,7 @@ export default function Register() {
     try {
       await navigator.clipboard.writeText(mnemonic)
       setCopied(true)
+      toast.success('Phrase Copied')
       setTimeout(() => setCopied(false), 2000)
     } catch (err) {
       console.error('Clipboard error:', err)
@@ -52,18 +66,22 @@ export default function Register() {
         setError('You must generate and save your keys first.')
         return
       }
+      setIsContinuing(true)
       router.push(`/`)
     } catch (err) {
       console.error(err)
       setError('Failed to login with provided mnemonic.')
+      setIsContinuing(false)
     }
   }
 
   return (
     <div>
-      <Button className="bg-lime-500 text-black hover:bg-white cursor-pointer w-full lg:w-1/3" onClick={generateKey}>
-        Generate Key
+      <Button type="button" disabled={isGenerating} className="bg-lime-500 text-black hover:bg-white cursor-pointer w-full lg:w-1/3" onClick={generateKey}>
+        {isGenerating ? <span className="flex items-center gap-2"><Spinner className="text-black" label="Generating key" /> Generating…</span> : 'Generate Key'}
       </Button>
+
+      {error && <p className="mt-3 text-red-500" role="alert">{error}</p>}
 
       {privkey && (
         <>
@@ -84,10 +102,9 @@ export default function Register() {
           </div>
 
           <div>
-            <Button onClick={handleLogin} className="bg-lime-500 text-black font-bold my-4 lg:w-1/3 cursor-pointer hover:bg-white">
-              Mnemonic saved safely! Let&apos;s go!
+            <Button disabled={isContinuing} onClick={handleLogin} className="bg-lime-500 text-black font-bold my-4 lg:w-1/3 cursor-pointer hover:bg-white">
+              {isContinuing ? <span className="flex items-center gap-2"><Spinner className="text-black" label="Loading app" /> Loading…</span> : <>Mnemonic saved safely! Let&apos;s go!</>}
             </Button>
-            {error && <p className="text-red-500">{error}</p>}
           </div>
         </>
       )}

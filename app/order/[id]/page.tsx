@@ -6,6 +6,7 @@ import Header from '@/components/header';
 import { Card, CardContent } from '@/components/ui/card';
 import { getRelayUrl, parseRelayMessage } from '@/lib/relay';
 import { verifyEvent } from 'nostr-tools';
+import { Spinner } from '@/components/ui/spinner';
 
 interface MostroOrderEvent {
   id: string;
@@ -21,7 +22,7 @@ export default function OrderDetailsPage() {
   const params = useParams();
   const id = decodeURIComponent(Array.isArray(params?.id) ? params.id[0] : params?.id || '');
   const [order, setOrder] = useState<MostroOrderEvent | null>(null);
-  const [relayConnected, setRelayConnected] = useState(false);
+  const [loadState, setLoadState] = useState<'connecting' | 'loading' | 'empty' | 'error'>('connecting');
 
   useEffect(() => {
     if (!id || id.length > 128) return;
@@ -37,7 +38,7 @@ export default function OrderDetailsPage() {
     const socket = new WebSocket(RELAY);
 
     socket.onopen = () => {
-      setRelayConnected(true);
+      setLoadState('loading');
       console.log('Connected to relay, sending subscription for order');
 
       const req = [
@@ -64,6 +65,7 @@ export default function OrderDetailsPage() {
         socket.close();
       } else if (data[0] === 'EOSE') {
         console.log('End of subscription event received');
+        setLoadState((state) => state === 'loading' ? 'empty' : state);
       } else {
         console.warn('Unexpected message from relay:', data);
       }
@@ -71,7 +73,7 @@ export default function OrderDetailsPage() {
 
     socket.onerror = () => {
       console.error('WebSocket connection error');
-      setRelayConnected(false);
+      setLoadState('error');
     };
 
     return () => socket.close();
@@ -86,12 +88,19 @@ export default function OrderDetailsPage() {
           <span className="text-sm">#{id}</span>
         </h1>
 
-        {!order && relayConnected && (
+        {!order && loadState === 'empty' && (
           <p className="text-gray-400">No matching order found. Please try again later.</p>
         )}
 
-        {!relayConnected && (
-          <p className="text-red-500">Connecting to relay...</p>
+        {!order && (loadState === 'connecting' || loadState === 'loading') && (
+          <div className="flex items-center gap-3 text-gray-400">
+            <Spinner label={loadState === 'connecting' ? 'Connecting to relay' : 'Loading order'} />
+            <p>{loadState === 'connecting' ? 'Connecting to relay…' : 'Loading order…'}</p>
+          </div>
+        )}
+
+        {!order && loadState === 'error' && (
+          <p className="text-red-500">Unable to connect to the relay.</p>
         )}
 
         {order ? (

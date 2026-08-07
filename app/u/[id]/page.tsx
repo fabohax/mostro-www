@@ -7,6 +7,7 @@ import Header from '@/components/header'
 import { clearAuthSession, getAuthSession } from '@/lib/authStorage'
 import { getRelayUrl, parseRelayMessage } from '@/lib/relay'
 import { verifyEvent } from 'nostr-tools'
+import { LoadingScreen, Spinner } from '@/components/ui/spinner'
 
 export default function UserProfile() {
   const router = useRouter()
@@ -125,11 +126,7 @@ export default function UserProfile() {
   }
 
   if (!isReady) {
-    return (
-      <div className="min-h-screen bg-black text-white flex items-center justify-center">
-        <p className="text-gray-500 font-mono">Loading profile...</p>
-      </div>
-    )
+    return <LoadingScreen label="Loading profile" />
   }
 
   return (
@@ -151,7 +148,10 @@ export default function UserProfile() {
             </div>
 
             <div className="bg-neutral-900 border border-neutral-700 p-4 rounded text-sm mt-8">
-              <p className="text-lime-400">Relay Status: {relayStatus}</p>
+              <div className="flex items-center gap-2 text-lime-400">
+                {relayStatus === 'connecting' && <Spinner label="Connecting to relay" />}
+                <p>Relay Status: {relayStatus}</p>
+              </div>
             </div>
 
             {isCurrentUser && userOrders.length > 0 && (

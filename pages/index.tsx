@@ -14,6 +14,7 @@ import currenciesData from '@/data/currencies.json';
 import paymentMethodsData from '@/data/payment_methods.json';
 import CurrentOrders from '@/components/currentOrders'
 import { getAuthSession } from '@/lib/authStorage';
+import { Spinner } from '@/components/ui/spinner';
 
 export default function Home() {
   const router = useRouter();
@@ -25,6 +26,7 @@ export default function Home() {
   const [paymentMethod, setPaymentMethod] = useState('');
   const [customPrice, setCustomPrice] = useState('');
   const [amount, setAmount] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const { sendOrder, status, latestOrder, relayResponse } = useMostroOrder()
 
@@ -71,10 +73,12 @@ export default function Home() {
     console.log('Sending order:', order);
 
     try {
+      setIsSubmitting(true);
       const newEventId = await sendOrder(order);
 
       if (typeof newEventId !== 'string' || !newEventId) {
         toast.error('Failed to get event ID');
+        setIsSubmitting(false);
         return;
       }
 
@@ -93,6 +97,7 @@ export default function Home() {
     } catch (error) {
       console.error('Order error:', error);
       toast.error('Failed to send order');
+      setIsSubmitting(false);
     }
   };
 
@@ -172,9 +177,12 @@ export default function Home() {
 
           <Button
             onClick={handleOrder}
+            disabled={isSubmitting}
             className="w-full bg-lime-500 hover:bg-lime-600 text-black font-bold tracking-wide py-6 cursor-pointer"
           >
-            ORDER
+            {isSubmitting ? (
+              <span className="flex items-center gap-2"><Spinner className="text-black" label="Submitting order" /> SUBMITTING…</span>
+            ) : 'ORDER'}
           </Button>
 
           {eventId && (

@@ -43,7 +43,7 @@ Set the following variables:
 
 ```env
 NEXT_PUBLIC_RELAY_URL=wss://relay.mostro.network,wss://relay.nostr.net
-NEXT_PUBLIC_MOSTRO_PUBKEY=npub19m9laul6k463czdacwx5ta4ap43nlf3lr0p99mqugnz8mdz7wtvskkm5wg
+NEXT_PUBLIC_MOSTRO_PUBKEY=npub1stagewtcks78nvs4vkzm4skqzytk5gwj46kkm8mu2awqqklgswgqfvtamr
 ```
 
 Load environment variables:
@@ -118,4 +118,3 @@ Please make sure your code follows the existing style and passes linting before 
 ## License
 
 This project is licensed under the MIT License. See the `LICENSE` file for full details.
-

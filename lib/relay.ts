@@ -1,8 +1,8 @@
 const MAX_RELAY_MESSAGE_BYTES = 1_000_000
+const DEFAULT_RELAY_URL = 'wss://relay.mostro.network'
 
 export function getRelayUrl(): string | null {
-  const configured = process.env.NEXT_PUBLIC_RELAY_URL?.split(',')[0]?.trim()
-  if (!configured) return null
+  const configured = process.env.NEXT_PUBLIC_RELAY_URL?.split(',')[0]?.trim() || DEFAULT_RELAY_URL
 
   try {
     const url = new URL(configured)

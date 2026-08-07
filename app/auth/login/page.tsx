@@ -8,18 +8,23 @@ import { bytesToHex } from '@noble/hashes/utils'
 import { getPublicKey } from '@noble/secp256k1'
 import { nip19 } from 'nostr-tools'
 import { clearAuthSession, saveAuthSession } from '@/lib/authStorage'
+import { Spinner } from '@/components/ui/spinner'
 
 export default function Login() {
   const [mnemonic, setMnemonic] = useState('')
   const [error, setError] = useState('')
+  const [isLoading, setIsLoading] = useState(false)
   const router = useRouter()
 
   const handleLogin = async () => {
     try {
+      setError('')
       if (!bip39.validateMnemonic(mnemonic.trim())) {
         setError('Invalid mnemonic phrase.')
         return
       }
+
+      setIsLoading(true)
 
       const seed = await bip39.mnemonicToSeed(mnemonic.trim())
       const privateKeyBytes = seed.slice(0, 32)
@@ -36,6 +41,7 @@ export default function Login() {
     } catch (err) {
       console.error(err)
       setError('Failed to login with provided mnemonic.')
+      setIsLoading(false)
     }
   }
 
@@ -57,8 +63,11 @@ export default function Login() {
         <Button
           className="bg-lime-500 text-black hover:bg-white w-full cursor-pointer"
           onClick={handleLogin}
+          disabled={isLoading}
         >
-          Let&apos;s Go
+          {isLoading ? (
+            <span className="flex items-center gap-2"><Spinner className="text-black" label="Logging in" /> Logging in…</span>
+          ) : <>Let&apos;s Go</>}
         </Button>
 
         <p className="text-gray-500 text-sm mt-4">
