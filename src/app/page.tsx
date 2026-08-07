@@ -19,6 +19,7 @@ import { ArrowUpDown } from 'lucide-react';
 
 const EMPTY_PAYMENT_METHODS: string[] = [];
 const SATS_PER_BTC = 100_000_000;
+const CUSTOM_PAYMENT_METHOD = '__custom__';
 
 interface YadioConversion {
   rate?: number;
@@ -33,6 +34,7 @@ export default function Home() {
   const [amountMode, setAmountMode] = useState<'sats' | 'fiat'>('sats');
   const [currency, setCurrency] = useState('ARS');
   const [paymentMethod, setPaymentMethod] = useState('');
+  const [customPaymentMethod, setCustomPaymentMethod] = useState('');
   const [customPrice, setCustomPrice] = useState('');
   const [amount, setAmount] = useState('');
   const [fiatAmount, setFiatAmount] = useState('');
@@ -43,6 +45,9 @@ export default function Home() {
 
   const paymentGroup = paymentMethodsData.find((group) => group.currency === currency);
   const availablePaymentMethods = paymentGroup?.methods ?? EMPTY_PAYMENT_METHODS;
+  const resolvedPaymentMethod = paymentMethod === CUSTOM_PAYMENT_METHOD
+    ? customPaymentMethod.trim()
+    : paymentMethod;
 
   const { sendOrder, status, latestOrder, relayResponse } = useMostroOrder()
 
@@ -54,7 +59,7 @@ export default function Home() {
   }, [router]);
 
   useEffect(() => {
-    if (paymentMethod && !availablePaymentMethods.includes(paymentMethod)) {
+    if (paymentMethod && paymentMethod !== CUSTOM_PAYMENT_METHOD && !availablePaymentMethods.includes(paymentMethod)) {
       setPaymentMethod('');
     }
   }, [availablePaymentMethods, paymentMethod]);
@@ -130,8 +135,8 @@ export default function Home() {
       toast.error('Enter a valid positive fiat amount');
       return;
     }
-    if (!paymentMethod) {
-      toast.error('Select a payment method');
+    if (!resolvedPaymentMethod) {
+      toast.error('Select or enter a payment method');
       return;
     }
     if (!Number.isFinite(parsedPremium) || parsedPremium < -100 || parsedPremium > 100) {
@@ -144,7 +149,7 @@ export default function Home() {
       amount: amountMode === 'sats' ? parsedAmount : 0,
       fiat_code: currency,
       fiat_amount: parsedFiatAmount,
-      payment_method: paymentMethod,
+      payment_method: resolvedPaymentMethod,
       premium: parsedPremium
     };
 
@@ -174,49 +179,55 @@ export default function Home() {
   };
 
   const satsField = (
-    <div className="grid grid-cols-4 text-white text-center tracking-widest py-5 border border-neutral-700 rounded-lg bg-neutral-800">
+    <div className="grid min-h-28 grid-cols-4 rounded-xl border border-neutral-700 bg-neutral-800 px-2 py-6 text-center text-white tracking-widest">
       <Input
         type="number"
         min="1"
         step="1"
         placeholder="100 000"
         value={amount}
-        readOnly={amountMode !== 'sats'}
-        onChange={(e) => setAmount(e.target.value)}
-        className="col-span-3 bg-transparent border-none text-4xl outline-none ring-0 focus-visible:ring-0 read-only:text-neutral-400"
+        onChange={(e) => {
+          setAmountMode('sats');
+          setAmount(e.target.value);
+        }}
+        className="col-span-3 h-full bg-transparent px-5 text-4xl font-semibold outline-none ring-0 border-none focus-visible:ring-0 md:text-5xl"
       />
-      <div className="flex items-center justify-center text-xl">SAT</div>
+      <div className="flex items-center justify-center text-xl font-semibold">SAT</div>
     </div>
   );
 
   const fiatField = (
-    <div className="grid grid-cols-4 text-white text-center tracking-widest py-5 border border-neutral-700 rounded-lg bg-neutral-800">
+    <div className="grid min-h-28 grid-cols-4 rounded-xl border border-neutral-700 bg-neutral-800 px-2 py-6 text-center text-white tracking-widest">
       <Input
         type="number"
         min="1"
         step="1"
         placeholder="Fiat amount"
         value={fiatAmount}
-        readOnly={amountMode !== 'fiat'}
-        onChange={(e) => setFiatAmount(e.target.value)}
-        className="col-span-3 bg-transparent border-none text-4xl outline-none ring-0 focus-visible:ring-0 read-only:text-neutral-400"
+        onChange={(e) => {
+          setAmountMode('fiat');
+          setFiatAmount(e.target.value);
+        }}
+        className="col-span-3 h-full bg-transparent px-5 text-4xl font-semibold outline-none ring-0 border-none focus-visible:ring-0 md:text-5xl"
       />
-      <div className="flex items-center justify-center text-xl">{currency}</div>
+      <div className="flex items-center justify-center text-xl font-semibold">{currency}</div>
     </div>
   );
 
   return (
-    <div className="h-full bg-[#151515] text-white p-0 font-mono space-y-6 py-20">
+    <div className="min-h-screen bg-[#151515] text-white font-mono">
       <Header />
 
-      <Card className="bg-neutral-900 border border-neutral-700 max-w-md mx-auto shadow-lg my-8">
-        <CardContent className="px-6 space-y-4 py-6">
+      <main className="pt-16 md:h-screen md:overflow-hidden">
+        <section className="border-neutral-800 p-4 md:fixed md:bottom-0 md:left-0 md:top-16 md:flex md:w-1/2 md:overflow-y-auto md:border-r md:p-6">
+          <Card className="min-h-full w-full max-w-none border border-neutral-700 bg-neutral-900 shadow-lg">
+            <CardContent className="w-full space-y-5 px-5 py-5 md:px-8 md:py-8">
           <Tabs defaultValue="buy" value={selectedTab} onValueChange={setSelectedTab} className="w-full">
-            <TabsList className="grid grid-cols-2 bg-neutral-800 w-full">
-              <TabsTrigger value="buy" className={selectedTab === 'buy' ? 'bg-[#fff] text-foreground cursor-pointer' : 'text-white cursor-pointer select-none'}>
+            <TabsList className="grid h-14 w-full grid-cols-2 bg-neutral-800 p-1">
+              <TabsTrigger value="buy" className={selectedTab === 'buy' ? 'cursor-pointer bg-[#fff] text-base font-bold text-foreground' : 'cursor-pointer select-none text-base font-bold text-white'}>
                 BUY
               </TabsTrigger>
-              <TabsTrigger value="sell" className={selectedTab === 'sell' ? 'bg-white text-foreground cursor-pointer' : 'text-white cursor-pointer select-none'}>
+              <TabsTrigger value="sell" className={selectedTab === 'sell' ? 'cursor-pointer bg-white text-base font-bold text-foreground' : 'cursor-pointer select-none text-base font-bold text-white'}>
                 SELL
               </TabsTrigger>
             </TabsList>
@@ -224,25 +235,23 @@ export default function Home() {
 
           {amountMode === 'sats' ? satsField : fiatField}
 
-          <div className="flex items-center gap-3">
-            <div className="h-px flex-1 bg-neutral-700" />
+          <div className="w-full">
             <Button
               type="button"
               variant="outline"
-              size="icon"
               aria-label={`Enter ${amountMode === 'sats' ? 'fiat' : 'satoshis'} first`}
               title={`Enter ${amountMode === 'sats' ? 'fiat' : 'satoshis'} first`}
               onClick={() => setAmountMode((mode) => mode === 'sats' ? 'fiat' : 'sats')}
-              className="rounded-full border-neutral-600 bg-neutral-800 text-lime-400 hover:bg-neutral-700 hover:text-lime-300"
+              className="h-12 w-full rounded-lg border-neutral-600 bg-neutral-800 text-lime-400 hover:bg-neutral-700 hover:text-lime-300"
             >
-              <ArrowUpDown className="size-4" />
+              <ArrowUpDown className="size-5" />
+              SWITCH INPUT CURRENCY
             </Button>
-            <div className="h-px flex-1 bg-neutral-700" />
           </div>
 
           {amountMode === 'sats' ? fiatField : satsField}
 
-          <div className="flex justify-between items-center text-white text-sm border border-neutral-700 rounded-md px-4 py-2 bg-neutral-800">
+          <div className="flex min-h-14 items-center justify-between rounded-lg border border-neutral-700 bg-neutral-800 px-5 py-3 text-sm text-white">
             <span className="text-neutral-400">
               {isPriceLoading ? 'Loading Yadio price…' : fiatPerBtc
                 ? `1 BTC ≈ ${Math.round(fiatPerBtc).toLocaleString()} ${currency}`
@@ -267,25 +276,45 @@ export default function Home() {
               placeholder="Premium or discount % (optional)"
               value={customPrice}
               onChange={(e) => setCustomPrice(e.target.value)}
-              className="w-full bg-neutral-800 border border-neutral-700 text-white px-4 py-2 rounded-md"
+              className="h-14 w-full rounded-lg border border-neutral-700 bg-neutral-800 px-5 text-base text-white"
             />
           )}
 
-          <Select value={paymentMethod} onValueChange={setPaymentMethod} disabled={availablePaymentMethods.length === 0}>
-            <SelectTrigger className="w-full bg-neutral-800 border border-neutral-700 text-white">
+          <Select
+            value={paymentMethod}
+            onValueChange={(method) => {
+              setPaymentMethod(method);
+              if (method !== CUSTOM_PAYMENT_METHOD) setCustomPaymentMethod('');
+            }}
+          >
+            <SelectTrigger className="h-14 w-full border border-neutral-700 bg-neutral-800 px-5 text-base text-white">
               <SelectValue placeholder={`▼ PAYMENT METHOD${paymentGroup ? ` · ${paymentGroup.country.toUpperCase()}` : ''}`} />
             </SelectTrigger>
             <SelectContent className="bg-neutral-900 border-neutral-700 text-white">
               {availablePaymentMethods.map((method) => (
                 <SelectItem key={method} value={method}>{method}</SelectItem>
               ))}
+              <SelectItem value={CUSTOM_PAYMENT_METHOD}>Custom</SelectItem>
             </SelectContent>
           </Select>
+
+          {paymentMethod === CUSTOM_PAYMENT_METHOD && (
+            <Input
+              type="text"
+              maxLength={100}
+              aria-label="Custom payment method"
+              placeholder="Enter a specific payment method"
+              value={customPaymentMethod}
+              onChange={(event) => setCustomPaymentMethod(event.target.value)}
+              className="h-14 w-full rounded-lg border border-neutral-700 bg-neutral-800 px-5 text-base text-white"
+              autoFocus
+            />
+          )}
 
           <Button
             onClick={handleOrder}
             disabled={isSubmitting || isPriceLoading || !fiatPerBtc}
-            className="w-full bg-lime-500 hover:bg-lime-600 text-black font-bold tracking-wide py-6 cursor-pointer"
+            className="h-16 w-full cursor-pointer bg-lime-500 text-lg font-bold tracking-wide text-black hover:bg-lime-600"
           >
             {isSubmitting ? (
               <span className="flex items-center gap-2"><Spinner className="text-black" label="Submitting order" /> SUBMITTING…</span>
@@ -301,11 +330,14 @@ export default function Home() {
           <MostroOrderStatus status={status} />
           <MostroOrderPreview order={latestOrder} />
           <MostroRelayResponse response={relayResponse} />
-        </CardContent>
-        <div>
+            </CardContent>
+          </Card>
+        </section>
+
+        <section className="border-t border-neutral-800 md:ml-[50%] md:h-[calc(100vh-4rem)] md:overflow-y-auto md:border-t-0">
           <CurrentOrders />
-        </div>
-      </Card>
+        </section>
+      </main>
     </div>
   );
 }
