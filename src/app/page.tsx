@@ -15,7 +15,6 @@ import paymentMethodsData from '@/data/payment_methods.json';
 import CurrentOrders from '@/components/currentOrders'
 import { getAuthSession } from '@/lib/authStorage';
 import { Spinner } from '@/components/ui/spinner';
-import { ArrowUpDown } from 'lucide-react';
 import Image from 'next/image';
 
 const EMPTY_PAYMENT_METHODS: string[] = [];
@@ -38,8 +37,6 @@ export default function Home() {
   const [eventId, setEventId] = useState<string | null>(null);
 
   const [selectedTab, setSelectedTab] = useState('buy');
-  const [amountMode, setAmountMode] = useState<'sats' | 'fiat'>('sats');
-  const [primaryAmountField, setPrimaryAmountField] = useState<'sats' | 'fiat'>('sats');
   const [currency, setCurrency] = useState('USD');
   const [currencyPreferenceLoaded, setCurrencyPreferenceLoaded] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState('');
@@ -47,6 +44,7 @@ export default function Home() {
   const [customPrice, setCustomPrice] = useState('');
   const [amount, setAmount] = useState('');
   const [fiatAmount, setFiatAmount] = useState('');
+  const [fiatAmountEdited, setFiatAmountEdited] = useState(false);
   const [fiatPerBtc, setFiatPerBtc] = useState<number | null>(null);
   const [priceError, setPriceError] = useState<string | null>(null);
   const [isPriceLoading, setIsPriceLoading] = useState(false);
@@ -61,13 +59,13 @@ export default function Home() {
   const parsedFiat = Number(fiatAmount);
   const hasSats = Number.isSafeInteger(parsedSats) && parsedSats > 0;
   const hasFiat = Number.isSafeInteger(parsedFiat) && parsedFiat > 0;
-  const premium = amountMode === 'fiat' && customPrice.trim() !== '' ? Number(customPrice) : 0;
+  const premium = customPrice.trim() !== '' ? Number(customPrice) : 0;
   const premiumLabel = premium > 0 ? ` +${premium}% premium` : premium < 0 ? ` ${premium}% discount` : '';
   const quoteSummary = hasFiat
     ? `${parsedFiat.toLocaleString()} ${currency}${premiumLabel}`
     : `your selected ${currency} amount${premiumLabel}`;
   const satsSummary = hasSats ? `${parsedSats.toLocaleString()} sats` : 'the estimated sats amount';
-  const priceBasis = amountMode === 'sats' ? 'Fixed BTC amount' : 'Market-based BTC amount';
+  const priceBasis = 'Using the sats and fiat amounts you entered';
   const tradeSummary = selectedTab === 'buy' ? `You’ll buy ${satsSummary} for ${quoteSummary}` : `You’ll sell ${satsSummary} for ${quoteSummary}`;
 
   const { sendOrder, status, latestOrder, relayResponse } = useMostroOrder()
@@ -101,6 +99,8 @@ export default function Home() {
 
   useEffect(() => {
     const controller = new AbortController();
+    setFiatAmountEdited(false);
+    setFiatAmount('');
 
     async function loadPrice() {
       setIsPriceLoading(true);
@@ -130,20 +130,12 @@ export default function Home() {
   }, [currency]);
 
   useEffect(() => {
-    if (!fiatPerBtc) return;
-
-    if (amountMode === 'sats') {
-      const sats = Number(amount);
-      setFiatAmount(Number.isSafeInteger(sats) && sats > 0
-        ? String(Math.round((sats / SATS_PER_BTC) * fiatPerBtc))
-        : '');
-    } else {
-      const fiat = Number(fiatAmount);
-      setAmount(Number.isSafeInteger(fiat) && fiat > 0
-        ? String(Math.round((fiat / fiatPerBtc) * SATS_PER_BTC))
-        : '');
-    }
-  }, [amount, amountMode, fiatAmount, fiatPerBtc]);
+    if (!fiatPerBtc || fiatAmountEdited) return;
+    const sats = Number(amount);
+    setFiatAmount(Number.isSafeInteger(sats) && sats > 0
+      ? String(Math.round((sats / SATS_PER_BTC) * fiatPerBtc))
+      : '');
+  }, [amount, fiatAmountEdited, fiatPerBtc]);
 
   const handleOrder = async () => {
     const session = getAuthSession();
@@ -154,14 +146,9 @@ export default function Home() {
       toast.error('You must be logged in to place an order');
       return;
     }
-    if (!fiatPerBtc) {
-      toast.error(priceError ?? 'Wait for the current Yadio price');
-      return;
-    }
-
     const parsedAmount = Number(amount);
     const parsedFiatAmount = Number(fiatAmount);
-    const parsedPremium = amountMode === 'fiat' && customPrice.trim() !== '' ? Number(customPrice) : 0;
+    const parsedPremium = customPrice.trim() !== '' ? Number(customPrice) : 0;
     if (!Number.isSafeInteger(parsedAmount) || parsedAmount <= 0) {
       toast.error('Enter a valid positive sat amount');
       return;
@@ -181,7 +168,7 @@ export default function Home() {
 
     const order: OrderPayload = {
       type: selectedTab as 'buy' | 'sell',
-      amount: amountMode === 'sats' ? parsedAmount : 0,
+      amount: parsedAmount,
       fiat_code: currency,
       fiat_amount: parsedFiatAmount,
       payment_method: resolvedPaymentMethod,
@@ -221,8 +208,9 @@ export default function Home() {
         step="1"
         placeholder="100 000"
         value={amount}
+        aria-label="Bitcoin amount in sats"
         onChange={(e) => {
-          setAmountMode('sats');
+          setFiatAmountEdited(false);
           setAmount(e.target.value);
         }}
         className="h-full min-w-0 border-none bg-transparent px-2 text-2xl font-semibold text-white outline-none ring-0 placeholder:text-neutral-500 focus-visible:ring-0 sm:px-5 sm:text-4xl md:text-5xl"
@@ -231,6 +219,7 @@ export default function Home() {
         <span>SAT</span>
         <Image src="/bitcoin.svg" alt="Bitcoin" width={22} height={22} className="size-5 sm:size-6" />
       </div>
+      <p className="col-span-2 mt-1 text-xs tracking-normal text-neutral-400">Bitcoin amount · editable</p>
     </div>
   );
 
@@ -242,8 +231,9 @@ export default function Home() {
         step="1"
         placeholder="Fiat amount"
         value={fiatAmount}
+        aria-label={`${currency} amount`}
         onChange={(e) => {
-          setAmountMode('fiat');
+          setFiatAmountEdited(true);
           setFiatAmount(e.target.value);
         }}
         className="h-full min-w-0 border-none bg-transparent px-2 text-2xl font-semibold text-white outline-none ring-0 placeholder:text-neutral-500 focus-visible:ring-0 sm:px-5 sm:text-4xl md:text-5xl"
@@ -252,6 +242,7 @@ export default function Home() {
         <span>{currency}</span>
         <span role="img" aria-label={`${currency} country flag`} className="text-lg leading-none">{CURRENCY_FLAGS[currency] ?? '🌐'}</span>
       </div>
+      <p className="col-span-2 mt-1 text-xs tracking-normal text-neutral-400">Fiat amount · editable</p>
     </div>
   );
 
@@ -274,27 +265,8 @@ export default function Home() {
             </TabsList>
           </Tabs>
 
-          {primaryAmountField === 'sats' ? satsField : fiatField}
-
-          <div className="w-full">
-            <Button
-              type="button"
-              variant="outline"
-              aria-label={`Show ${primaryAmountField === 'sats' ? 'fiat' : 'satoshis'} first`}
-              title={`Show ${primaryAmountField === 'sats' ? 'fiat' : 'satoshis'} first`}
-              onClick={() => {
-                const nextField = primaryAmountField === 'sats' ? 'fiat' : 'sats';
-                setPrimaryAmountField(nextField);
-                setAmountMode(nextField);
-              }}
-              className="h-12 w-full rounded-lg border-neutral-600 bg-neutral-800 text-white hover:bg-neutral-700 hover:text-white"
-            >
-              <ArrowUpDown className="size-5" />
-              SWITCH INPUT CURRENCY
-            </Button>
-          </div>
-
-          {primaryAmountField === 'sats' ? fiatField : satsField}
+          {satsField}
+          {fiatField}
 
           <div className="flex min-h-14 flex-wrap items-center justify-between gap-2 rounded-lg border border-neutral-700 bg-neutral-800 px-4 py-3 text-sm text-white sm:px-5">
             <div className="text-neutral-400">
@@ -322,15 +294,13 @@ export default function Home() {
             </Select>
           </div>
 
-          {amountMode === 'fiat' && (
-            <Input
+          <Input
               type="number"
               placeholder="Premium or discount % (optional)"
               value={customPrice}
               onChange={(e) => setCustomPrice(e.target.value)}
               className="h-14 w-full rounded-lg border border-neutral-700 bg-neutral-800 px-5 text-base text-white placeholder:text-neutral-500"
-            />
-          )}
+          />
 
           <Select
             value={paymentMethod}
@@ -367,14 +337,20 @@ export default function Home() {
             <p className="font-semibold text-white">{tradeSummary}</p>
             <p className="text-neutral-300">via {resolvedPaymentMethod || 'your selected payment method'}</p>
             <p className="text-xs font-medium uppercase tracking-wide text-lime-400">{priceBasis}</p>
-            {amountMode === 'fiat' && fiatPerBtc && hasFiat && (
-              <p className="text-xs text-neutral-400">Estimated at {Math.round((parsedFiat / fiatPerBtc) * SATS_PER_BTC).toLocaleString()} sats from the live BTC price</p>
+            {hasSats && hasFiat && parsedSats > 0 && parsedFiat > 0 && (
+              <p className="text-xs text-neutral-400">Entered ratio: {(parsedFiat / (parsedSats / SATS_PER_BTC)).toLocaleString(undefined, { maximumFractionDigits: 2 })} {currency}/BTC</p>
             )}
           </div>
 
+          {!fiatPerBtc && !isPriceLoading && (
+            <p role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/5 px-4 py-3 text-sm text-amber-200">
+              {priceError ?? `The live ${currency}/BTC price is unavailable.`} The fiat amount can’t be prefilled from the market right now. Enter it manually; your sats amount stays unchanged, and you can still place the order.
+            </p>
+          )}
+
           <Button
             onClick={handleOrder}
-            disabled={isSubmitting || isPriceLoading || !fiatPerBtc}
+            disabled={isSubmitting}
             className="h-16 w-full cursor-pointer bg-lime-500 text-lg font-bold tracking-wide text-white hover:bg-lime-600"
           >
             {isSubmitting ? (
