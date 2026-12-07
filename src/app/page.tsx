@@ -49,6 +49,18 @@ export default function Home() {
   const resolvedPaymentMethod = paymentMethod === CUSTOM_PAYMENT_METHOD
     ? customPaymentMethod.trim()
     : paymentMethod;
+  const parsedSats = Number(amount);
+  const parsedFiat = Number(fiatAmount);
+  const hasSats = Number.isSafeInteger(parsedSats) && parsedSats > 0;
+  const hasFiat = Number.isSafeInteger(parsedFiat) && parsedFiat > 0;
+  const premium = amountMode === 'fiat' && customPrice.trim() !== '' ? Number(customPrice) : 0;
+  const premiumLabel = premium > 0 ? ` +${premium}% premium` : premium < 0 ? ` ${premium}% discount` : '';
+  const quoteSummary = amountMode === 'sats'
+    ? hasSats ? `${parsedSats.toLocaleString()} sats` : 'your selected amount of sats'
+    : hasFiat ? `${parsedFiat.toLocaleString()} ${currency}${premiumLabel}` : `your selected ${currency} amount${premiumLabel}`;
+  const satsSummary = hasSats ? `${parsedSats.toLocaleString()} sats` : 'the estimated sats amount';
+  const priceBasis = amountMode === 'sats' ? 'Fixed BTC amount' : 'Market-based BTC amount';
+  const tradeSummary = selectedTab === 'buy' ? `You’ll buy ${satsSummary} for ${quoteSummary}` : `You’ll sell ${satsSummary} for ${quoteSummary}`;
 
   const { sendOrder, status, latestOrder, relayResponse } = useMostroOrder()
 
@@ -315,6 +327,15 @@ export default function Home() {
               autoFocus
             />
           )}
+
+          <div aria-live="polite" className="space-y-1 rounded-lg border border-lime-500/40 bg-lime-500/5 px-4 py-3 text-sm">
+            <p className="font-semibold text-white">{tradeSummary}</p>
+            <p className="text-neutral-300">via {resolvedPaymentMethod || 'your selected payment method'}</p>
+            <p className="text-xs font-medium uppercase tracking-wide text-lime-400">{priceBasis}</p>
+            {amountMode === 'fiat' && fiatPerBtc && hasFiat && (
+              <p className="text-xs text-neutral-400">Estimated at {Math.round((parsedFiat / fiatPerBtc) * SATS_PER_BTC).toLocaleString()} sats from the live BTC price</p>
+            )}
+          </div>
 
           <Button
             onClick={handleOrder}
