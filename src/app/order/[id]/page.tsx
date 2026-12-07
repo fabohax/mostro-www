@@ -71,22 +71,33 @@ function DetailRow({ label, value, mono = false }: { label: string; value: React
   );
 }
 
-function NextStep({ side, status }: { side?: string; status?: string }) {
-  if (status !== 'active') return null;
-
+function OrderProgress({ side, status, deadline }: { side?: string; status?: string; deadline?: string }) {
   const isSeller = side === 'sell';
+  const accepted = status === 'active';
+  const closed = ['canceled', 'cancelled', 'expired', 'settled', 'success', 'completed'].includes(status ?? '');
+  const currentStep = accepted ? 'Order accepted' : closed ? 'Order closed' : 'Order posted';
+  const nextAction = accepted
+    ? isSeller
+      ? 'Open the private Mostro message and pay the Lightning hold invoice to lock bitcoin in escrow.'
+      : 'Wait for Mostro to confirm escrow. Do not send fiat until the bitcoin is locked and payment instructions arrive.'
+    : closed ? 'No further action is available for this order.' : 'Take the order to begin the trade.';
   return (
-    <Card id="next-step" className="scroll-mt-24 border-lime-700 bg-lime-950/30 text-white shadow-lg shadow-lime-950/20">
+    <Card id="order-progress" className="scroll-mt-24 border-lime-700 bg-lime-950/30 text-white shadow-lg shadow-lime-950/20">
       <CardContent className="p-5 sm:p-6">
-        <p className="text-xs font-bold uppercase tracking-[0.2em] text-lime-400">Order accepted · Next step</p>
-        <h2 className="mt-2 text-xl font-bold">
-          {isSeller ? 'Escrow the bitcoin' : 'Pay the seller after escrow is confirmed'}
-        </h2>
-        <p className="mt-2 text-sm leading-6 text-neutral-300">
-          {isSeller
-            ? 'Open the private Mostro message for this trade and pay the Lightning hold invoice to lock the bitcoin in escrow before it expires.'
-            : 'Do not send fiat yet. Continue only after Mostro confirms the bitcoin is locked and provides the payment instructions.'}
-        </p>
+        <p className="text-xs font-bold uppercase tracking-[0.2em] text-lime-400">Trade progress</p>
+        <ol className="mt-4 grid gap-2 sm:grid-cols-3" aria-label="Order lifecycle">
+          {['Order posted', 'Escrow', 'Fiat payment and release'].map((step, index) => (
+            <li key={step} className={`rounded-lg border p-3 text-sm ${index === (accepted ? 1 : closed ? 2 : 0) ? 'border-lime-600 bg-lime-950/50 text-lime-200' : 'border-neutral-700 bg-neutral-900/60 text-neutral-500'}`}>
+              <span className="block text-[10px] font-bold uppercase tracking-wider">{index === (accepted ? 1 : closed ? 2 : 0) ? 'Current step' : `Step ${index + 1}`}</span>
+              <span className="mt-1 block font-semibold">{step}</span>
+            </li>
+          ))}
+        </ol>
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <div><p className="text-xs font-bold uppercase tracking-wider text-neutral-500">Current status</p><p className="mt-1 font-bold">{currentStep} <span className="font-normal text-neutral-400">({status ?? 'unknown'})</span></p></div>
+          <div><p className="text-xs font-bold uppercase tracking-wider text-neutral-500">Next action</p><p className="mt-1 text-sm leading-6 text-neutral-200">{nextAction}</p></div>
+        </div>
+        {deadline && <p className="mt-4 border-t border-neutral-800 pt-3 text-sm text-amber-200"><strong>Order deadline:</strong> {formatDate(deadline)}</p>}
       </CardContent>
     </Card>
   );
@@ -403,7 +414,7 @@ export default function OrderDetailsPage() {
               </CardContent>
             </Card>
 
-            {isOwnOrder && <NextStep side={side} status={status} />}
+            {isOwnOrder && <OrderProgress side={side} status={status} deadline={getTag(order, 'expires_at')[0]} />}
 
             <Card className="border-neutral-800 bg-neutral-900/80 text-white">
               <CardContent className="p-5 sm:p-6">

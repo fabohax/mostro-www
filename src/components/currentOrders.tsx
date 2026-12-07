@@ -72,6 +72,7 @@ function toAvailableOrder(event: MostroOrderEvent): AvailableOrder | null {
 export function UserOpenOrders() {
   const [orderIds, setOrderIds] = useState<string[]>([]);
   const [orders, setOrders] = useState<MostroOrderEvent[]>([]);
+  const [relayStatus, setRelayStatus] = useState<'connecting' | 'loading' | 'ready' | 'error'>('connecting');
 
   useEffect(() => {
     const refreshIds = () => setOrderIds(Array.from(new Set(
@@ -92,16 +93,32 @@ export function UserOpenOrders() {
       return;
     }
 
+    setRelayStatus('connecting');
+    setOrders([]);
     const trackedIds = orderKey.split(',');
     const latestByOrder = new Map<string, MostroOrderEvent>();
-    const sockets = getRelayUrls().map((relay, index) => {
+    const relays = getRelayUrls();
+    if (!relays.length) {
+      setRelayStatus('error');
+      return;
+    }
+    let closedRelays = 0;
+    let ready = false;
+    let active = true;
+    const sockets = relays.map((relay, index) => {
       const socket = new WebSocket(relay);
       const subscriptionId = `user-open-orders-${index}`;
-      socket.onopen = () => socket.send(JSON.stringify([
-        'REQ', subscriptionId, { kinds: [MOSTRO_ORDER_KIND], '#d': trackedIds },
-      ]));
+      socket.onopen = () => {
+        setRelayStatus('loading');
+        socket.send(JSON.stringify(['REQ', subscriptionId, { kinds: [MOSTRO_ORDER_KIND], '#d': trackedIds }]));
+      };
       socket.onmessage = (message) => {
         const data = parseRelayMessage(message.data);
+        if (data?.[0] === 'EOSE' && data[1] === subscriptionId) {
+          ready = true;
+          setRelayStatus('ready');
+          return;
+        }
         const event = data?.[2] as MostroOrderEvent | undefined;
         if (data?.[0] !== 'EVENT' || data[1] !== subscriptionId || !event || !verifyEvent(event)) return;
         const orderId = getTag(event, 'd')?.[0];
@@ -112,9 +129,16 @@ export function UserOpenOrders() {
           return Boolean(status && !CLOSED_ORDER_STATUSES.has(status));
         }).sort((a, b) => b.created_at - a.created_at));
       };
+      socket.onclose = () => {
+        closedRelays += 1;
+        if (active && !ready && closedRelays === relays.length) setRelayStatus('error');
+      };
       return socket;
     });
-    return () => sockets.forEach((socket) => socket.close());
+    return () => {
+      active = false;
+      sockets.forEach((socket) => socket.close());
+    };
   }, [orderKey]);
 
   if (!orderIds.length) return null;
@@ -123,9 +147,13 @@ export function UserOpenOrders() {
     <section className="mb-8 space-y-3">
       <div className="flex items-center justify-between">
         <h2 className="text-xl font-bold">Your open orders</h2>
-        <span className="text-xs text-lime-400">Live</span>
+        {relayStatus === 'ready' && <span className="text-xs text-lime-400">Live</span>}
       </div>
-      {!orders.length && <p className="text-sm text-neutral-500">No open orders.</p>}
+      {!orders.length && (relayStatus === 'connecting' || relayStatus === 'loading') && (
+        <div className="flex items-center gap-3 text-sm text-neutral-400"><Spinner label="Loading your open orders" /><span>Checking relay for your orders…</span></div>
+      )}
+      {!orders.length && relayStatus === 'ready' && <p className="text-sm text-neutral-500">No open orders.</p>}
+      {!orders.length && relayStatus === 'error' && <p className="text-sm text-red-400">Unable to load your open orders.</p>}
       {orders.map((event) => {
         const orderId = getTag(event, 'd')?.[0] as string;
         const side = getTag(event, 'k')?.[0] ?? 'order';
