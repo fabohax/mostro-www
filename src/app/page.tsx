@@ -16,10 +16,17 @@ import CurrentOrders from '@/components/currentOrders'
 import { getAuthSession } from '@/lib/authStorage';
 import { Spinner } from '@/components/ui/spinner';
 import { ArrowUpDown } from 'lucide-react';
+import Image from 'next/image';
 
 const EMPTY_PAYMENT_METHODS: string[] = [];
 const SATS_PER_BTC = 100_000_000;
 const CUSTOM_PAYMENT_METHOD = '__custom__';
+const FIAT_CURRENCY_STORAGE_KEY = 'mostro-fiat-currency';
+const CURRENCY_FLAGS: Record<string, string> = {
+  ARS: '🇦🇷', BOB: '🇧🇴', BRL: '🇧🇷', CLP: '🇨🇱', COP: '🇨🇴', CRC: '🇨🇷',
+  DOP: '🇩🇴', USD: '🇺🇸', EUR: '🇪🇺', GTQ: '🇬🇹', HNL: '🇭🇳', MXN: '🇲🇽',
+  NIO: '🇳🇮', PAB: '🇵🇦', PEN: '🇵🇪', PYG: '🇵🇾', UYU: '🇺🇾', VEF: '🇻🇪', VES: '🇻🇪',
+};
 
 interface YadioConversion {
   rate?: number;
@@ -33,7 +40,8 @@ export default function Home() {
   const [selectedTab, setSelectedTab] = useState('buy');
   const [amountMode, setAmountMode] = useState<'sats' | 'fiat'>('sats');
   const [primaryAmountField, setPrimaryAmountField] = useState<'sats' | 'fiat'>('sats');
-  const [currency, setCurrency] = useState('ARS');
+  const [currency, setCurrency] = useState('USD');
+  const [currencyPreferenceLoaded, setCurrencyPreferenceLoaded] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState('');
   const [customPaymentMethod, setCustomPaymentMethod] = useState('');
   const [customPrice, setCustomPrice] = useState('');
@@ -55,9 +63,9 @@ export default function Home() {
   const hasFiat = Number.isSafeInteger(parsedFiat) && parsedFiat > 0;
   const premium = amountMode === 'fiat' && customPrice.trim() !== '' ? Number(customPrice) : 0;
   const premiumLabel = premium > 0 ? ` +${premium}% premium` : premium < 0 ? ` ${premium}% discount` : '';
-  const quoteSummary = amountMode === 'sats'
-    ? hasSats ? `${parsedSats.toLocaleString()} sats` : 'your selected amount of sats'
-    : hasFiat ? `${parsedFiat.toLocaleString()} ${currency}${premiumLabel}` : `your selected ${currency} amount${premiumLabel}`;
+  const quoteSummary = hasFiat
+    ? `${parsedFiat.toLocaleString()} ${currency}${premiumLabel}`
+    : `your selected ${currency} amount${premiumLabel}`;
   const satsSummary = hasSats ? `${parsedSats.toLocaleString()} sats` : 'the estimated sats amount';
   const priceBasis = amountMode === 'sats' ? 'Fixed BTC amount' : 'Market-based BTC amount';
   const tradeSummary = selectedTab === 'buy' ? `You’ll buy ${satsSummary} for ${quoteSummary}` : `You’ll sell ${satsSummary} for ${quoteSummary}`;
@@ -70,6 +78,20 @@ export default function Home() {
       router.push('/auth');
     }
   }, [router]);
+
+  useEffect(() => {
+    const savedCurrency = localStorage.getItem(FIAT_CURRENCY_STORAGE_KEY);
+    if (savedCurrency && currenciesData.includes(savedCurrency)) {
+      setCurrency(savedCurrency);
+    }
+    setCurrencyPreferenceLoaded(true);
+  }, []);
+
+  useEffect(() => {
+    if (currencyPreferenceLoaded) {
+      localStorage.setItem(FIAT_CURRENCY_STORAGE_KEY, currency);
+    }
+  }, [currency, currencyPreferenceLoaded]);
 
   useEffect(() => {
     if (paymentMethod && paymentMethod !== CUSTOM_PAYMENT_METHOD && !availablePaymentMethods.includes(paymentMethod)) {
@@ -192,7 +214,7 @@ export default function Home() {
   };
 
   const satsField = (
-    <div className="grid min-h-24 grid-cols-[minmax(0,3fr)_minmax(3.5rem,1fr)] rounded-xl border border-neutral-700 bg-neutral-800 px-2 py-4 text-center text-white sm:min-h-28 sm:py-6 sm:tracking-widest">
+    <div className="grid min-h-24 grid-cols-[minmax(0,3fr)_minmax(5.5rem,1fr)] rounded-xl border border-neutral-700 bg-neutral-800 px-2 py-4 text-center text-white sm:min-h-28 sm:py-6 sm:tracking-widest">
       <Input
         type="number"
         min="1"
@@ -205,12 +227,15 @@ export default function Home() {
         }}
         className="h-full min-w-0 border-none bg-transparent px-2 text-2xl font-semibold text-white outline-none ring-0 placeholder:text-neutral-500 focus-visible:ring-0 sm:px-5 sm:text-4xl md:text-5xl"
       />
-      <div className="flex items-center justify-center text-base font-semibold sm:text-xl">SAT</div>
+      <div className="flex items-center justify-center gap-1 text-base font-semibold sm:text-xl">
+        <span>SAT</span>
+        <Image src="/bitcoin.svg" alt="Bitcoin" width={22} height={22} className="size-5 sm:size-6" />
+      </div>
     </div>
   );
 
   const fiatField = (
-    <div className="grid min-h-24 grid-cols-[minmax(0,3fr)_minmax(3.5rem,1fr)] rounded-xl border border-neutral-700 bg-neutral-800 px-2 py-4 text-center text-white sm:min-h-28 sm:py-6 sm:tracking-widest">
+    <div className="grid min-h-24 grid-cols-[minmax(0,3fr)_minmax(5.5rem,1fr)] rounded-xl border border-neutral-700 bg-neutral-800 px-2 py-4 text-center text-white sm:min-h-28 sm:py-6 sm:tracking-widest">
       <Input
         type="number"
         min="1"
@@ -223,7 +248,10 @@ export default function Home() {
         }}
         className="h-full min-w-0 border-none bg-transparent px-2 text-2xl font-semibold text-white outline-none ring-0 placeholder:text-neutral-500 focus-visible:ring-0 sm:px-5 sm:text-4xl md:text-5xl"
       />
-      <div className="flex items-center justify-center text-base font-semibold sm:text-xl">{currency}</div>
+      <div className="flex items-center justify-center gap-1 text-base font-semibold sm:text-xl">
+        <span>{currency}</span>
+        <span role="img" aria-label={`${currency} country flag`} className="text-lg leading-none">{CURRENCY_FLAGS[currency] ?? '🌐'}</span>
+      </div>
     </div>
   );
 
@@ -259,7 +287,7 @@ export default function Home() {
                 setPrimaryAmountField(nextField);
                 setAmountMode(nextField);
               }}
-              className="h-12 w-full rounded-lg border-neutral-600 bg-neutral-800 text-lime-400 hover:bg-neutral-700 hover:text-lime-300"
+              className="h-12 w-full rounded-lg border-neutral-600 bg-neutral-800 text-white hover:bg-neutral-700 hover:text-white"
             >
               <ArrowUpDown className="size-5" />
               SWITCH INPUT CURRENCY
@@ -269,11 +297,18 @@ export default function Home() {
           {primaryAmountField === 'sats' ? fiatField : satsField}
 
           <div className="flex min-h-14 flex-wrap items-center justify-between gap-2 rounded-lg border border-neutral-700 bg-neutral-800 px-4 py-3 text-sm text-white sm:px-5">
-            <span className="text-neutral-400">
-              {isPriceLoading ? 'Loading Yadio price…' : fiatPerBtc
-                ? `1 BTC ≈ ${Math.round(fiatPerBtc).toLocaleString()} ${currency}`
-                : priceError}
-            </span>
+            <div className="text-neutral-400">
+              <p>
+                {isPriceLoading ? 'Loading Yadio price…' : fiatPerBtc
+                  ? `1 BTC ≈ ${Math.round(fiatPerBtc).toLocaleString()} ${currency}`
+                  : priceError}
+              </p>
+              {fiatPerBtc && !isPriceLoading && (
+                <p className="mt-1 text-xs text-neutral-500">
+                  1 sat ≈ {Number((fiatPerBtc / SATS_PER_BTC).toPrecision(6)).toLocaleString(undefined, { maximumSignificantDigits: 6 })} {currency}
+                </p>
+              )}
+            </div>
 
             <Select value={currency} onValueChange={setCurrency}>
               <SelectTrigger className="bg-transparent text-white px-0 border-none outline-none ring-0 focus:outline-none focus:ring-0 focus-visible:ring-0">
@@ -340,10 +375,10 @@ export default function Home() {
           <Button
             onClick={handleOrder}
             disabled={isSubmitting || isPriceLoading || !fiatPerBtc}
-            className="h-16 w-full cursor-pointer bg-lime-500 text-lg font-bold tracking-wide text-black hover:bg-lime-600"
+            className="h-16 w-full cursor-pointer bg-lime-500 text-lg font-bold tracking-wide text-white hover:bg-lime-600"
           >
             {isSubmitting ? (
-              <span className="flex items-center gap-2"><Spinner className="text-black" label="Submitting order" /> SUBMITTING…</span>
+              <span className="flex items-center gap-2"><Spinner className="text-white" label="Submitting order" /> SUBMITTING…</span>
             ) : 'ORDER'}
           </Button>
 
