@@ -432,7 +432,7 @@ export default function CurrentOrders() {
               <div><p className="text-neutral-500">Payment</p><p>{order.paymentMethods.join(', ') || '—'}</p></div>
             </div>
             <Link href={`/order/${encodeURIComponent(order.orderId)}`} className="block rounded-md bg-lime-500 px-4 py-2 text-center font-bold text-black hover:bg-lime-400">
-              View order
+              View trade details
             </Link>
           </CardContent>
         </Card>

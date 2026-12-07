@@ -448,7 +448,10 @@ export default function OrderDetailsPage() {
             )}
 
             <Card className="border-neutral-800 bg-neutral-900/80 text-white">
-              <CardContent className="p-5 sm:p-6">
+              <CardContent className="p-0">
+                <details>
+                <summary className="cursor-pointer px-5 py-4 font-semibold text-neutral-300 sm:px-6">Technical details</summary>
+                <div className="border-t border-neutral-800 p-5 sm:p-6">
                 <h2 className="mb-3 text-base font-bold text-lime-400">Nostr event</h2>
                 <dl>
                   <DetailRow label="Order ID" value={getTag(order, 'd')[0] ?? id} mono />
@@ -464,6 +467,8 @@ export default function OrderDetailsPage() {
                     <DetailRow key={`${tag[0]}-${index}`} label={tag[0]} value={tag.slice(1).join(' · ') || '—'} mono />
                   ))}
                 </dl>
+                </div>
+                </details>
               </CardContent>
             </Card>
           </div>

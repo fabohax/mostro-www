@@ -16,6 +16,7 @@ import CurrentOrders from '@/components/currentOrders'
 import { getAuthSession } from '@/lib/authStorage';
 import { Spinner } from '@/components/ui/spinner';
 import Image from 'next/image';
+import AuthModal from '@/components/auth-modal';
 
 const EMPTY_PAYMENT_METHODS: string[] = [];
 const SATS_PER_BTC = 100_000_000;
@@ -26,6 +27,12 @@ const CURRENCY_FLAGS: Record<string, string> = {
   DOP: '🇩🇴', USD: '🇺🇸', EUR: '🇪🇺', GTQ: '🇬🇹', HNL: '🇭🇳', MXN: '🇲🇽',
   NIO: '🇳🇮', PAB: '🇵🇦', PEN: '🇵🇪', PYG: '🇵🇾', UYU: '🇺🇾', VEF: '🇻🇪', VES: '🇻🇪',
 };
+
+function withoutFieldError(errors: Record<string, string>, field: string) {
+  const next = { ...errors };
+  delete next[field];
+  return next;
+}
 
 interface YadioConversion {
   rate?: number;
@@ -49,6 +56,8 @@ export default function Home() {
   const [priceError, setPriceError] = useState<string | null>(null);
   const [isPriceLoading, setIsPriceLoading] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isAuthOpen, setIsAuthOpen] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   const paymentGroup = paymentMethodsData.find((group) => group.currency === currency);
   const availablePaymentMethods = paymentGroup?.methods ?? EMPTY_PAYMENT_METHODS;
@@ -69,13 +78,6 @@ export default function Home() {
   const tradeSummary = selectedTab === 'buy' ? `You’ll buy ${satsSummary} for ${quoteSummary}` : `You’ll sell ${satsSummary} for ${quoteSummary}`;
 
   const { sendOrder, status, latestOrder, relayResponse } = useMostroOrder()
-
-  useEffect(() => {
-    const npub = getAuthSession()?.npub;
-    if (!npub) {
-      router.push('/auth');
-    }
-  }, [router]);
 
   useEffect(() => {
     const savedCurrency = localStorage.getItem(FIAT_CURRENCY_STORAGE_KEY);
@@ -138,34 +140,23 @@ export default function Home() {
   }, [amount, fiatAmountEdited, fiatPerBtc]);
 
   const handleOrder = async () => {
+    const errors: Record<string, string> = {};
+    if (!Number.isSafeInteger(parsedSats) || parsedSats <= 0) errors.amount = 'Enter a whole number of sats greater than zero.';
+    if (!Number.isSafeInteger(parsedFiat) || parsedFiat <= 0) errors.fiatAmount = `Enter a whole number of ${currency} greater than zero.`;
+    if (!resolvedPaymentMethod) errors.paymentMethod = paymentMethod === CUSTOM_PAYMENT_METHOD ? 'Enter a payment method to continue.' : 'Choose a payment method or select Custom.';
+    if (!Number.isFinite(premium) || premium < -100 || premium > 100) errors.premium = 'Enter a value from -100% to 100%.';
+    setFieldErrors(errors);
+    if (Object.keys(errors).length) return;
+
     const session = getAuthSession();
     const npub = session?.npub;
-    const privkey = session?.privateKey;
-
-    if (!npub || !privkey) {
-      toast.error('You must be logged in to place an order');
+    if (!npub || !session?.publicKey) {
+      setIsAuthOpen(true);
       return;
     }
     const parsedAmount = Number(amount);
     const parsedFiatAmount = Number(fiatAmount);
     const parsedPremium = customPrice.trim() !== '' ? Number(customPrice) : 0;
-    if (!Number.isSafeInteger(parsedAmount) || parsedAmount <= 0) {
-      toast.error('Enter a valid positive sat amount');
-      return;
-    }
-    if (!Number.isSafeInteger(parsedFiatAmount) || parsedFiatAmount <= 0) {
-      toast.error('Enter a valid positive fiat amount');
-      return;
-    }
-    if (!resolvedPaymentMethod) {
-      toast.error('Select or enter a payment method');
-      return;
-    }
-    if (!Number.isFinite(parsedPremium) || parsedPremium < -100 || parsedPremium > 100) {
-      toast.error('Premium must be between -100% and 100%');
-      return;
-    }
-
     const order: OrderPayload = {
       type: selectedTab as 'buy' | 'sell',
       amount: parsedAmount,
@@ -201,54 +192,71 @@ export default function Home() {
   };
 
   const satsField = (
-    <div className="grid min-h-24 grid-cols-[minmax(0,3fr)_minmax(5.5rem,1fr)] rounded-xl border border-neutral-700 bg-neutral-800 px-2 py-4 text-center text-white sm:min-h-28 sm:py-6 sm:tracking-widest">
+    <div className="rounded-xl border border-neutral-700 bg-neutral-800 px-2 py-3 text-white">
+      <label htmlFor="order-sats" className="mb-2 block px-3 text-left text-xs font-semibold tracking-normal text-neutral-300">Bitcoin amount (sats)</label>
+      <div className="grid min-h-16 grid-cols-[minmax(0,3fr)_minmax(5.5rem,1fr)] text-center sm:min-h-20">
       <Input
+        id="order-sats"
         type="number"
         min="1"
         step="1"
         placeholder="100 000"
         value={amount}
-        aria-label="Bitcoin amount in sats"
+        aria-invalid={Boolean(fieldErrors.amount)}
+        aria-describedby={fieldErrors.amount ? 'order-sats-error' : undefined}
         onChange={(e) => {
+          setFieldErrors((current) => withoutFieldError(current, 'amount'));
           setFiatAmountEdited(false);
           setAmount(e.target.value);
         }}
-        className="h-full min-w-0 border-none bg-transparent px-2 text-2xl font-semibold text-white outline-none ring-0 placeholder:text-neutral-500 focus-visible:ring-0 sm:px-5 sm:text-4xl md:text-5xl"
+        className="h-full min-w-0 border-none bg-transparent px-2 text-2xl font-semibold text-white placeholder:text-neutral-500 sm:px-5 sm:text-4xl md:text-5xl"
       />
       <div className="flex items-center justify-center gap-1 text-base font-semibold sm:text-xl">
         <span>SAT</span>
         <Image src="/bitcoin.svg" alt="Bitcoin" width={22} height={22} className="size-5 sm:size-6" />
       </div>
-      <p className="col-span-2 mt-1 text-xs tracking-normal text-neutral-400">Bitcoin amount · editable</p>
+      </div>
+      {fieldErrors.amount && <p id="order-sats-error" className="mt-2 px-3 text-left text-xs text-red-300" role="alert">{fieldErrors.amount}</p>}
     </div>
   );
 
   const fiatField = (
-    <div className="grid min-h-24 grid-cols-[minmax(0,3fr)_minmax(5.5rem,1fr)] rounded-xl border border-neutral-700 bg-neutral-800 px-2 py-4 text-center text-white sm:min-h-28 sm:py-6 sm:tracking-widest">
+    <div className="rounded-xl border border-neutral-700 bg-neutral-800 px-2 py-3 text-white">
+      <label htmlFor="order-fiat" className="mb-2 block px-3 text-left text-xs font-semibold tracking-normal text-neutral-300">Amount in {currency}</label>
+      <div className="grid min-h-16 grid-cols-[minmax(0,3fr)_minmax(5.5rem,1fr)] text-center sm:min-h-20">
       <Input
+        id="order-fiat"
         type="number"
         min="1"
         step="1"
         placeholder="Fiat amount"
         value={fiatAmount}
-        aria-label={`${currency} amount`}
+        aria-invalid={Boolean(fieldErrors.fiatAmount)}
+        aria-describedby={fieldErrors.fiatAmount ? 'order-fiat-error' : undefined}
         onChange={(e) => {
+          setFieldErrors((current) => withoutFieldError(current, 'fiatAmount'));
           setFiatAmountEdited(true);
           setFiatAmount(e.target.value);
         }}
-        className="h-full min-w-0 border-none bg-transparent px-2 text-2xl font-semibold text-white outline-none ring-0 placeholder:text-neutral-500 focus-visible:ring-0 sm:px-5 sm:text-4xl md:text-5xl"
+        className="h-full min-w-0 border-none bg-transparent px-2 text-2xl font-semibold text-white placeholder:text-neutral-500 sm:px-5 sm:text-4xl md:text-5xl"
       />
       <div className="flex items-center justify-center gap-1 text-base font-semibold sm:text-xl">
         <span>{currency}</span>
         <span role="img" aria-label={`${currency} country flag`} className="text-lg leading-none">{CURRENCY_FLAGS[currency] ?? '🌐'}</span>
       </div>
-      <p className="col-span-2 mt-1 text-xs tracking-normal text-neutral-400">Fiat amount · editable</p>
+      </div>
+      {fieldErrors.fiatAmount && <p id="order-fiat-error" className="mt-2 px-3 text-left text-xs text-red-300" role="alert">{fieldErrors.fiatAmount}</p>}
     </div>
   );
 
   return (
     <div className="min-h-screen bg-[#151515] text-white font-mono">
       <Header />
+      <AuthModal
+        open={isAuthOpen}
+        onClose={() => setIsAuthOpen(false)}
+        onAuthenticated={() => setIsAuthOpen(false)}
+      />
 
       <main className="pt-16 md:h-screen md:overflow-hidden">
         <section className="border-neutral-800 p-4 md:fixed md:bottom-0 md:left-0 md:top-16 md:flex md:w-1/2 md:overflow-y-auto md:border-r md:p-6">
@@ -282,8 +290,12 @@ export default function Home() {
               )}
             </div>
 
-            <Select value={currency} onValueChange={setCurrency}>
-              <SelectTrigger className="bg-transparent text-white px-0 border-none outline-none ring-0 focus:outline-none focus:ring-0 focus-visible:ring-0">
+            <label htmlFor="order-currency" className="flex items-center gap-2 text-xs text-neutral-300">Currency
+            <Select value={currency} onValueChange={(value) => {
+              setCurrency(value);
+              setFieldErrors((current) => withoutFieldError(current, 'fiatAmount'));
+            }}>
+              <SelectTrigger id="order-currency" aria-label="Fiat currency" className="bg-transparent text-white px-2">
                 <SelectValue placeholder="Currency" />
               </SelectTrigger>
               <SelectContent className="bg-neutral-900 border border-neutral-700 text-white">
@@ -292,24 +304,41 @@ export default function Home() {
                 ))}
               </SelectContent>
             </Select>
+            </label>
           </div>
 
+          <div>
+          <label htmlFor="order-premium" className="mb-1 block text-xs text-neutral-300">Premium or discount (%) <span className="text-neutral-500">Optional</span></label>
           <Input
+              id="order-premium"
               type="number"
+              min="-100"
+              max="100"
+              step="any"
               placeholder="Premium or discount % (optional)"
               value={customPrice}
-              onChange={(e) => setCustomPrice(e.target.value)}
+              aria-invalid={Boolean(fieldErrors.premium)}
+              aria-describedby={fieldErrors.premium ? 'order-premium-error' : undefined}
+              onChange={(e) => {
+                setCustomPrice(e.target.value);
+                setFieldErrors((current) => withoutFieldError(current, 'premium'));
+              }}
               className="h-14 w-full rounded-lg border border-neutral-700 bg-neutral-800 px-5 text-base text-white placeholder:text-neutral-500"
           />
+          {fieldErrors.premium && <p id="order-premium-error" className="mt-1 text-xs text-red-300" role="alert">{fieldErrors.premium}</p>}
+          </div>
 
+          <div>
+          <label htmlFor="order-payment-method" className="mb-1 block text-xs text-neutral-300">Payment method</label>
           <Select
             value={paymentMethod}
             onValueChange={(method) => {
               setPaymentMethod(method);
+              setFieldErrors((current) => withoutFieldError(current, 'paymentMethod'));
               if (method !== CUSTOM_PAYMENT_METHOD) setCustomPaymentMethod('');
             }}
           >
-            <SelectTrigger className="h-14 w-full border border-neutral-700 bg-neutral-800 px-5 text-base text-white">
+            <SelectTrigger id="order-payment-method" aria-label="Payment method" aria-invalid={Boolean(fieldErrors.paymentMethod)} aria-describedby={fieldErrors.paymentMethod ? 'order-payment-error' : undefined} className="h-14 w-full border border-neutral-700 bg-neutral-800 px-5 text-base text-white">
               <SelectValue placeholder={`▼ PAYMENT METHOD${paymentGroup ? ` · ${paymentGroup.country.toUpperCase()}` : ''}`} />
             </SelectTrigger>
             <SelectContent className="border-neutral-700 bg-neutral-900 text-white">
@@ -319,19 +348,27 @@ export default function Home() {
               <SelectItem value={CUSTOM_PAYMENT_METHOD} className="text-white focus:bg-neutral-800 focus:text-white">Custom</SelectItem>
             </SelectContent>
           </Select>
+          {fieldErrors.paymentMethod && <p id="order-payment-error" className="mt-1 text-xs text-red-300" role="alert">{fieldErrors.paymentMethod}</p>}
 
           {paymentMethod === CUSTOM_PAYMENT_METHOD && (
+            <div className="mt-3">
+            <label htmlFor="custom-payment-method" className="mb-1 block text-xs text-neutral-300">Custom payment method</label>
             <Input
+              id="custom-payment-method"
               type="text"
               maxLength={100}
-              aria-label="Custom payment method"
               placeholder="Enter a specific payment method"
               value={customPaymentMethod}
-              onChange={(event) => setCustomPaymentMethod(event.target.value)}
+              onChange={(event) => {
+                setCustomPaymentMethod(event.target.value);
+                setFieldErrors((current) => withoutFieldError(current, 'paymentMethod'));
+              }}
               className="h-14 w-full rounded-lg border border-neutral-700 bg-neutral-800 px-5 text-base text-white placeholder:text-neutral-500"
               autoFocus
             />
+            </div>
           )}
+          </div>
 
           <div aria-live="polite" className="space-y-1 rounded-lg border border-lime-500/40 bg-lime-500/5 px-4 py-3 text-sm">
             <p className="font-semibold text-white">{tradeSummary}</p>
@@ -355,7 +392,7 @@ export default function Home() {
           >
             {isSubmitting ? (
               <span className="flex items-center gap-2"><Spinner className="text-white" label="Submitting order" /> SUBMITTING…</span>
-            ) : 'ORDER'}
+            ) : `Create ${selectedTab} order`}
           </Button>
 
           {eventId && (

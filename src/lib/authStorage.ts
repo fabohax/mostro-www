@@ -1,5 +1,4 @@
 export interface AuthSession {
-  privateKey: string
   publicKey: string
   npub: string
 }
@@ -11,6 +10,7 @@ export function saveAuthSession(session: AuthSession): void {
 }
 
 export function getAuthSession(): AuthSession | null {
+  clearLegacySecrets()
   const stored = sessionStorage.getItem(AUTH_SESSION_KEY)
   if (!stored) return null
 
@@ -19,8 +19,7 @@ export function getAuthSession(): AuthSession | null {
     if (
       typeof session === 'object' &&
       session !== null &&
-      typeof (session as AuthSession).privateKey === 'string' &&
-      /^[0-9a-f]{64}$/i.test((session as AuthSession).privateKey) &&
+      !('privateKey' in session) &&
       typeof (session as AuthSession).publicKey === 'string' &&
       /^[0-9a-f]{64}$/i.test((session as AuthSession).publicKey) &&
       typeof (session as AuthSession).npub === 'string'
@@ -37,7 +36,11 @@ export function getAuthSession(): AuthSession | null {
 
 export function clearAuthSession(): void {
   sessionStorage.removeItem(AUTH_SESSION_KEY)
+  localStorage.removeItem(AUTH_SESSION_KEY)
+  clearLegacySecrets()
+}
 
+function clearLegacySecrets(): void {
   // Remove secrets written by older releases.
   for (const key of ['nostr-mnemonic', 'nostr-privkey', 'nostr-pubkey', 'nostr-npub']) {
     localStorage.removeItem(key)

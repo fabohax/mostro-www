@@ -269,16 +269,22 @@ export function MostroOrderStatus({ status }: { status: string | null }) {
 
 export function MostroOrderPreview({ order }: { order: NostrEvent | null }) {
   if (!order) return null;
-  return <div className="mt-6 p-4 bg-neutral-950 border border-neutral-700 rounded text-sm text-white font-mono">
-    <p className="text-lime-400 font-bold mb-2">Encrypted request event</p>
-    <pre className="whitespace-pre-wrap break-words">{JSON.stringify(order, null, 2)}</pre>
-  </div>;
+  return <details className="mt-6 rounded border border-neutral-700 bg-neutral-950 text-sm text-white">
+    <summary className="cursor-pointer px-4 py-3 font-semibold text-neutral-300">Technical details</summary>
+    <div className="border-t border-neutral-800 p-4 font-mono">
+      <p className="mb-2 font-bold text-lime-400">Encrypted request event</p>
+      <pre className="whitespace-pre-wrap break-words">{JSON.stringify(order, null, 2)}</pre>
+    </div>
+  </details>;
 }
 
 export function MostroRelayResponse({ response }: { response: NostrEvent | null }) {
   if (!response) return null;
-  return <div className="mt-4 p-4 bg-neutral-900 border border-neutral-700 rounded text-sm text-white font-mono">
-    <p className="text-blue-400 font-bold mb-2">Encrypted Mostro confirmation</p>
-    <pre className="whitespace-pre-wrap break-words">{JSON.stringify(response, null, 2)}</pre>
-  </div>;
+  return <details className="mt-4 rounded border border-neutral-700 bg-neutral-900 text-sm text-white">
+    <summary className="cursor-pointer px-4 py-3 font-semibold text-neutral-300">Technical details</summary>
+    <div className="border-t border-neutral-800 p-4 font-mono">
+      <p className="mb-2 font-bold text-blue-400">Encrypted Mostro confirmation</p>
+      <pre className="whitespace-pre-wrap break-words">{JSON.stringify(response, null, 2)}</pre>
+    </div>
+  </details>;
 }

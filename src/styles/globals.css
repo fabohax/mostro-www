@@ -127,6 +127,13 @@
   }
 }
 
+@layer utilities {
+  :where(input, select, textarea, button, a, [role="combobox"], [role="tab"]):focus-visible {
+    outline: 2px solid #a3e635;
+    outline-offset: 3px;
+  }
+}
+
 /* Remove arrows in number inputs */
 input[type=number]::-webkit-inner-spin-button, 
 input[type=number]::-webkit-outer-spin-button {

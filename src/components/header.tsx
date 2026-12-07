@@ -16,6 +16,7 @@ import { getRelayUrls, parseRelayMessage } from '@/lib/relay'
 import { verifyEvent } from 'nostr-tools'
 import { Bell } from 'lucide-react'
 import ProfileModal from '@/components/profile-modal'
+import AuthModal from '@/components/auth-modal'
 
 interface PublicOrderEvent {
   id: string
@@ -34,6 +35,7 @@ function getOrderTag(event: PublicOrderEvent, name: string): string | undefined 
 export default function Header() {
   const [npub, setNpub] = useState<string | null>(null)
   const [isProfileOpen, setIsProfileOpen] = useState(false)
+  const [isAuthOpen, setIsAuthOpen] = useState(false)
   const [notifications, setNotifications] = useState<OrderNotification[]>([])
 
   useEffect(() => {
@@ -160,11 +162,9 @@ export default function Header() {
               <span className="hidden sm:inline">{npub.slice(0, 8)}…{npub.slice(-4)}</span>
           </Button>
         ) : (
-          <Link href="/auth">
-            <Button className="px-4 h-8 bg-lime-500 text-black font-bold rounded-sm hover:bg-lime-600 cursor-pointer">
-              GET IN
+            <Button onClick={() => setIsAuthOpen(true)} className="px-4 h-8 bg-lime-500 text-black font-bold rounded-sm hover:bg-lime-600 cursor-pointer">
+              Sign in
             </Button>
-          </Link>
         )}
       </div>
 
@@ -176,6 +176,14 @@ export default function Header() {
           onLogout={() => setNpub(null)}
         />
       )}
+      <AuthModal
+        open={isAuthOpen}
+        onClose={() => setIsAuthOpen(false)}
+        onAuthenticated={(authenticatedNpub) => {
+          setNpub(authenticatedNpub)
+          setIsAuthOpen(false)
+        }}
+      />
     </header>
   )
 }
