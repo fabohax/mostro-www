@@ -136,6 +136,7 @@ export default function Header() {
             alt="Mostro Logo"
             width={91}
             height={27}
+            style={{ height: 'auto' }}
             className="h-auto w-[72px] sm:w-[91px]"
           />
         </Link>

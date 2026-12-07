@@ -166,6 +166,7 @@ export default function CurrentOrders() {
     const latestByOrder = new Map<string, MostroOrderEvent>();
     let completedRelays = 0;
     let usableRelays = 0;
+    let active = true;
 
     const updateOrders = (relayOrder: MostroOrderEvent) => {
       const orderId = getTag(relayOrder, 'd')?.[0];
@@ -185,6 +186,7 @@ export default function CurrentOrders() {
       const socket = new WebSocket(relay);
 
       socket.onopen = () => {
+        if (!active) return;
         usableRelays += 1;
         setRelayStatus('loading');
         socket.send(JSON.stringify([
@@ -200,6 +202,7 @@ export default function CurrentOrders() {
       };
 
       socket.onmessage = (message) => {
+        if (!active) return;
         try {
           const data = parseRelayMessage(message.data);
           if (data?.[0] === 'EOSE' && data[1] === subscriptionId) {
@@ -222,16 +225,18 @@ export default function CurrentOrders() {
         }
       };
 
-      socket.onerror = () => console.error(`[Relay] Connection error: ${relay}`);
       socket.onclose = () => {
         completedRelays += 1;
-        if (completedRelays === relays.length && usableRelays === 0) setRelayStatus('error');
+        if (active && completedRelays === relays.length && usableRelays === 0) setRelayStatus('error');
       };
 
       return socket;
     });
 
-    return () => sockets.forEach((socket) => socket.close());
+    return () => {
+      active = false;
+      sockets.forEach((socket) => socket.close());
+    };
   }, []);
 
   const visibleOrders = orders
