@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import { getRelayUrls, parseRelayMessage } from '@/lib/relay';
 import { getOrderNotifications, ORDER_NOTIFICATIONS_UPDATED } from '@/lib/orderNotifications';
@@ -152,6 +153,14 @@ export function UserOpenOrders() {
 export default function CurrentOrders() {
   const [orders, setOrders] = useState<AvailableOrder[]>([]);
   const [selectedSide, setSelectedSide] = useState<'buy' | 'sell'>('buy');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [currencyFilter, setCurrencyFilter] = useState('');
+  const [paymentFilter, setPaymentFilter] = useState('');
+  const [minAmount, setMinAmount] = useState('');
+  const [maxAmount, setMaxAmount] = useState('');
+  const [minPremium, setMinPremium] = useState('');
+  const [maxPremium, setMaxPremium] = useState('');
+  const [sortBy, setSortBy] = useState<'newest' | 'amount-asc' | 'amount-desc' | 'premium-asc' | 'premium-desc'>('newest');
   const [relayStatus, setRelayStatus] = useState<'connecting' | 'loading' | 'ready' | 'error'>('connecting');
 
   useEffect(() => {
@@ -239,9 +248,40 @@ export default function CurrentOrders() {
     };
   }, []);
 
-  const visibleOrders = orders
-    .filter((order) => order.type === selectedSide)
-    .slice(0, MAX_VISIBLE_ORDERS);
+  const sideOrders = orders.filter((order) => order.type === selectedSide);
+  const currencies = Array.from(new Set(sideOrders.map((order) => order.currency))).sort();
+  const paymentMethods = Array.from(new Set(sideOrders.flatMap((order) => order.paymentMethods))).sort();
+  const filteredOrders = sideOrders.filter((order) => {
+    const amount = Number(getTag(order.event, 'amt')?.[0] ?? 0);
+    const premium = Number(order.premium);
+    const query = searchQuery.trim().toLowerCase();
+    const matchesSearch = !query || [order.orderId, order.currency, ...order.paymentMethods].some((value) => value.toLowerCase().includes(query));
+    return matchesSearch && (!currencyFilter || order.currency === currencyFilter) &&
+      (!paymentFilter || order.paymentMethods.includes(paymentFilter)) &&
+      (!minAmount || amount >= Number(minAmount)) && (!maxAmount || amount <= Number(maxAmount)) &&
+      (!minPremium || premium >= Number(minPremium)) && (!maxPremium || premium <= Number(maxPremium));
+  });
+  const visibleOrders = [...filteredOrders].sort((a, b) => {
+    if (sortBy === 'amount-asc') return Number(getTag(a.event, 'amt')?.[0] ?? 0) - Number(getTag(b.event, 'amt')?.[0] ?? 0);
+    if (sortBy === 'amount-desc') return Number(getTag(b.event, 'amt')?.[0] ?? 0) - Number(getTag(a.event, 'amt')?.[0] ?? 0);
+    if (sortBy === 'premium-asc') return Number(a.premium) - Number(b.premium);
+    if (sortBy === 'premium-desc') return Number(b.premium) - Number(a.premium);
+    return b.event.created_at - a.event.created_at;
+  }).slice(0, MAX_VISIBLE_ORDERS);
+  const activeFilters = [
+    searchQuery.trim() && `Search: ${searchQuery.trim()}`,
+    currencyFilter && `Currency: ${currencyFilter}`,
+    paymentFilter && `Payment: ${paymentFilter}`,
+    minAmount && `Min sats: ${Number(minAmount).toLocaleString()}`,
+    maxAmount && `Max sats: ${Number(maxAmount).toLocaleString()}`,
+    minPremium && `Min premium: ${minPremium}%`,
+    maxPremium && `Max premium: ${maxPremium}%`,
+  ].filter(Boolean) as string[];
+
+  const clearFilters = () => {
+    setCurrencyFilter(''); setPaymentFilter(''); setMinAmount(''); setMaxAmount('');
+    setMinPremium(''); setMaxPremium(''); setSearchQuery('');
+  };
 
   return (
     <div className="mx-auto max-w-4xl space-y-4 p-4 text-white sm:p-6">
@@ -275,6 +315,64 @@ export default function CurrentOrders() {
         ))}
       </div>
 
+      <section aria-label="Search and filter orders" className="space-y-3 rounded-lg border border-neutral-700 bg-neutral-900 p-4">
+        <label className="block space-y-1 text-xs text-neutral-400">Search orders
+          <input type="search" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Order ID, currency, or payment method" className="w-full rounded-md border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-white" />
+        </label>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <label className="space-y-1 text-xs text-neutral-400">Currency
+            <Select value={currencyFilter || 'all'} onValueChange={(value) => setCurrencyFilter(value === 'all' ? '' : value)}>
+              <SelectTrigger className="w-full border-neutral-700 bg-neutral-950 text-white"><SelectValue /></SelectTrigger>
+              <SelectContent className="border-neutral-700 bg-neutral-900 text-white">
+                <SelectItem value="all" className="text-white focus:bg-neutral-800 focus:text-white">All currencies</SelectItem>
+                {currencies.map((currency) => <SelectItem key={currency} value={currency} className="text-white focus:bg-neutral-800 focus:text-white">{currency}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </label>
+          <label className="space-y-1 text-xs text-neutral-400">Payment method
+            <Select value={paymentFilter || 'all'} onValueChange={(value) => setPaymentFilter(value === 'all' ? '' : value)}>
+              <SelectTrigger className="w-full border-neutral-700 bg-neutral-950 text-white"><SelectValue /></SelectTrigger>
+              <SelectContent className="max-w-[min(24rem,calc(100vw-2rem))] border-neutral-700 bg-neutral-900 text-white">
+                <SelectItem value="all" className="text-white focus:bg-neutral-800 focus:text-white">All payment methods</SelectItem>
+                {paymentMethods.map((method) => <SelectItem key={method} value={method} className="text-white focus:bg-neutral-800 focus:text-white">{method}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </label>
+          <label className="space-y-1 text-xs text-neutral-400">Sort by
+            <Select value={sortBy} onValueChange={(value) => setSortBy(value as typeof sortBy)}>
+              <SelectTrigger className="w-full border-neutral-700 bg-neutral-950 text-white"><SelectValue /></SelectTrigger>
+              <SelectContent className="border-neutral-700 bg-neutral-900 text-white">
+                <SelectItem value="newest" className="text-white focus:bg-neutral-800 focus:text-white">Newest</SelectItem>
+                <SelectItem value="amount-asc" className="text-white focus:bg-neutral-800 focus:text-white">Amount: low to high</SelectItem>
+                <SelectItem value="amount-desc" className="text-white focus:bg-neutral-800 focus:text-white">Amount: high to low</SelectItem>
+                <SelectItem value="premium-asc" className="text-white focus:bg-neutral-800 focus:text-white">Premium: low to high</SelectItem>
+                <SelectItem value="premium-desc" className="text-white focus:bg-neutral-800 focus:text-white">Premium: high to low</SelectItem>
+              </SelectContent>
+            </Select>
+          </label>
+          <label className="space-y-1 text-xs text-neutral-400">Minimum amount (sats)
+            <input type="number" min="0" value={minAmount} onChange={(event) => setMinAmount(event.target.value)} placeholder="No minimum" className="w-full rounded-md border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-white" />
+          </label>
+          <label className="space-y-1 text-xs text-neutral-400">Maximum amount (sats)
+            <input type="number" min="0" value={maxAmount} onChange={(event) => setMaxAmount(event.target.value)} placeholder="No maximum" className="w-full rounded-md border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-white" />
+          </label>
+          <label className="space-y-1 text-xs text-neutral-400">Minimum premium (%)
+            <input type="number" step="any" value={minPremium} onChange={(event) => setMinPremium(event.target.value)} placeholder="No minimum" className="w-full rounded-md border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-white" />
+          </label>
+          <label className="space-y-1 text-xs text-neutral-400">Maximum premium (%)
+            <input type="number" step="any" value={maxPremium} onChange={(event) => setMaxPremium(event.target.value)} placeholder="No maximum" className="w-full rounded-md border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-white" />
+          </label>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-neutral-800 pt-3 text-xs">
+          <div className="flex flex-wrap items-center gap-2 text-neutral-400" aria-live="polite">
+            <span className="font-semibold text-white">{filteredOrders.length} {filteredOrders.length === 1 ? 'result' : 'results'}</span>
+            {activeFilters.length ? activeFilters.map((filter) => <span key={filter} className="rounded-full border border-neutral-700 px-2 py-1">{filter}</span>) : <span>No filters applied</span>}
+          </div>
+          {activeFilters.length > 0 && <button type="button" onClick={clearFilters} className="text-lime-400 hover:text-lime-300">Clear filters</button>}
+        </div>
+        {filteredOrders.length > MAX_VISIBLE_ORDERS && <p className="text-xs text-neutral-500">Showing {MAX_VISIBLE_ORDERS} of {filteredOrders.length} matching orders.</p>}
+      </section>
+
       {(relayStatus === 'connecting' || relayStatus === 'loading') && (
         <div className="flex items-center justify-center gap-3 py-12 text-sm text-neutral-400">
           <Spinner label="Loading live orders" />
@@ -287,7 +385,7 @@ export default function CurrentOrders() {
       )}
 
       {visibleOrders.length === 0 && relayStatus === 'ready' && (
-        <p className="text-gray-400">No available {selectedSide.toUpperCase()} orders right now.</p>
+        <p className="text-gray-400">{activeFilters.length ? 'No orders match these filters.' : `No available ${selectedSide.toUpperCase()} orders right now.`}</p>
       )}
 
       {visibleOrders.map((order) => (
